@@ -1,16 +1,25 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #include "web_portal.h"
 #include "config.h"
 #include "storage_fs.h"
 #include "ui_display.h"
+#include "web_ui.h"
 #include <WiFi.h>
 #include <WebServer.h>
-#include <LittleFS.h>
 
 namespace {
 WebServer g_server(80);
+bool g_routesRegistered = false;
 bool g_active = false;
+bool g_locked = false;
+
 uint32_t g_lastUiUpdateMs = 0;
 int g_lastClientCount = -1;
+
+bool g_saveOverlayActive = false;
+uint32_t g_saveOverlayHideAtMs = 0;
+String g_saveDisplayName;
 
 String escapeJson(const String& in) {
   String out;
@@ -27,114 +36,19 @@ String escapeJson(const String& in) {
   return out;
 }
 
-const char FALLBACK_HTML[] PROGMEM = R"HTML(
-<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP32-C3 Notes</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:12px;max-width:720px}
-h1{font-size:18px;margin:0 0 12px}
-.row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
-select,input,textarea,button{font-size:15px;border-radius:8px;border:1px solid #333;background:#1c1c1c;color:#fff;padding:8px}
-select,input{flex:1;min-width:140px}
-textarea{width:100%;height:260px;box-sizing:border-box;font-family:monospace;line-height:1.4;margin-bottom:10px}
-button{cursor:pointer;background:#2563eb;border-color:#2563eb;padding:8px 14px}
-button.sec{background:#333;border-color:#444}
-button.del{background:#b91c1c;border-color:#b91c1c}
-#st{font-size:13px;color:#9ca3af;min-height:18px}
-</style>
-</head>
-<body>
-<h1>Шпаргалки ESP32-C3</h1>
-<div class="row">
-  <select id="noteList" onchange="loadSelected()"></select>
-  <button class="sec" onclick="newNote()">Новая</button>
-  <button class="del" onclick="delNote()">Удалить</button>
-</div>
-<div class="row">
-  <input id="fname" placeholder="имя_файла.txt">
-  <button onclick="saveNote()">Сохранить</button>
-</div>
-<textarea id="body" placeholder="Текст шпаргалки..."></textarea>
-<div id="st"></div>
-<script>
-async function refreshList(selectName){
-  const r=await fetch('/api/notes');
-  const d=await r.json();
-  const sel=document.getElementById('noteList');
-  sel.innerHTML='';
-  for(const n of d.notes){
-    const o=document.createElement('option');
-    o.value=n.filename;
-    o.textContent=n.title;
-    sel.appendChild(o);
+void handleSaveProgress(size_t written, size_t total, void*) {
+  uint8_t percent = 100;
+  if (total > 0) {
+    uint64_t scaled = (static_cast<uint64_t>(written) * 100ULL) /
+                      static_cast<uint64_t>(total);
+    percent = (scaled > 100ULL) ? 100 : static_cast<uint8_t>(scaled);
   }
-  if(selectName){sel.value=selectName;}
-  if(sel.value){await loadSelected();}
+  g_saveOverlayActive = true;
+  uiDrawSaveProgressUpdate(percent);
 }
-async function loadSelected(){
-  const name=document.getElementById('noteList').value;
-  if(!name)return;
-  const r=await fetch('/api/note?name='+encodeURIComponent(name));
-  if(!r.ok)return;
-  const txt=await r.text();
-  document.getElementById('fname').value=name;
-  document.getElementById('body').value=txt;
-  setSt('Загружено: '+name);
-}
-function newNote(){
-  const idx=String(Date.now()).slice(-4);
-  document.getElementById('fname').value='note_'+idx+'.txt';
-  document.getElementById('body').value='Текст шпаргалки...';
-  setSt('Черновик создан, нажмите Сохранить');
-}
-async function saveNote(){
-  const name=document.getElementById('fname').value.trim();
-  const content=document.getElementById('body').value;
-  if(!name){setSt('Укажите имя файла');return;}
-  const params=new URLSearchParams();
-  params.append('name',name);
-  params.append('content',content);
-  const r=await fetch('/api/save',{method:'POST',body:params});
-  if(r.ok){
-    const d=await r.json();
-    setSt('Сохранено: '+d.filename);
-    await refreshList(d.filename);
-  }else{setSt('Ошибка сохранения');}
-}
-async function delNote(){
-  const name=document.getElementById('fname').value.trim()||document.getElementById('noteList').value;
-  if(!name)return;
-  const params=new URLSearchParams();
-  params.append('name',name);
-  const r=await fetch('/api/delete',{method:'POST',body:params});
-  if(r.ok){
-    document.getElementById('fname').value='';
-    document.getElementById('body').value='';
-    setSt('Удалено: '+name);
-    await refreshList('');
-  }else{setSt('Ошибка удаления');}
-}
-function setSt(m){document.getElementById('st').textContent=m;}
-refreshList('');
-</script>
-</body>
-</html>
-)HTML";
 
 void handleRoot() {
-  if (LittleFS.exists(WEB_INDEX_PATH)) {
-    File f = LittleFS.open(WEB_INDEX_PATH, "r");
-    if (f) {
-      g_server.streamFile(f, "text/html; charset=utf-8");
-      f.close();
-      return;
-    }
-  }
-  g_server.send_P(200, "text/html; charset=utf-8", FALLBACK_HTML);
+  g_server.send_P(200, "text/html; charset=utf-8", WEB_INDEX_HTML);
 }
 
 void handleApiNotes() {
@@ -159,39 +73,68 @@ void handleApiNoteGet() {
   }
   String name = g_server.arg("name");
   String content;
-  if (!storageReadNote(name, content)) {
+  ReadNoteResult result = storageReadNote(name, content);
+  if (result == ReadNoteResult::OK) {
+    g_server.send(200, "text/plain; charset=utf-8", content);
+  } else if (result == ReadNoteResult::TOO_LARGE) {
+    g_server.send(413, "text/plain; charset=utf-8", "Note too large");
+  } else if (result == ReadNoteResult::NOT_FOUND) {
     g_server.send(404, "text/plain; charset=utf-8", "Note not found");
-    return;
+  } else {
+    g_server.send(500, "text/plain; charset=utf-8", "Read error");
   }
-  g_server.send(200, "text/plain; charset=utf-8", content);
 }
 
 void handleApiSave() {
   if (!g_server.hasArg("name") || !g_server.hasArg("content")) {
-    g_server.send(400, "application/json; charset=utf-8", "{\"ok\":false}");
+    g_server.send(400, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"bad_request\"}");
     return;
   }
-  String name = g_server.arg("name");
-  String content = g_server.arg("content");
-  if (!storageWriteNote(name, content)) {
-    g_server.send(500, "application/json; charset=utf-8", "{\"ok\":false}");
+
+  const String name = g_server.arg("name");
+  const String content = g_server.arg("content");
+  const String fixedName = storageNormalizeFilename(name);
+  if (fixedName.isEmpty()) {
+    g_server.send(400, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"bad_name\"}");
     return;
   }
-  String fixedName = name;
-  fixedName.trim();
-  if (!fixedName.endsWith(".txt")) fixedName += ".txt";
-  String resp = "{\"ok\":true,\"filename\":\"" + escapeJson(fixedName) + "\"}";
-  g_server.send(200, "application/json; charset=utf-8", resp);
+
+  g_saveDisplayName = fixedName;
+  uiDrawSaveProgress(g_saveDisplayName, 0);
+  WriteNoteResult result = storageWriteNote(fixedName, content, handleSaveProgress, nullptr);
+  bool ok = (result == WriteNoteResult::OK);
+
+  g_saveOverlayActive = true;
+  g_saveOverlayHideAtMs = millis() + 1000;
+  uiDrawSaveResult(ok, g_saveDisplayName);
+
+  if (ok) {
+    String resp = "{\"ok\":true,\"filename\":\"" + escapeJson(fixedName) + "\"}";
+    g_server.send(200, "application/json; charset=utf-8", resp);
+  } else if (result == WriteNoteResult::TOO_LARGE) {
+    g_server.send(413, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"too_large\",\"max_bytes\":16384}");
+  } else if (result == WriteNoteResult::INVALID_NAME) {
+    g_server.send(400, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"bad_name\"}");
+  } else {
+    g_server.send(500, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"io\"}");
+  }
 }
 
 void handleApiDelete() {
   if (!g_server.hasArg("name")) {
-    g_server.send(400, "application/json; charset=utf-8", "{\"ok\":false}");
+    g_server.send(400, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"bad_request\"}");
     return;
   }
-  String name = g_server.arg("name");
+  const String name = g_server.arg("name");
   if (!storageDeleteNote(name)) {
-    g_server.send(404, "application/json; charset=utf-8", "{\"ok\":false}");
+    g_server.send(404, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"not_found\"}");
     return;
   }
   g_server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
@@ -204,10 +147,30 @@ void drawStatusNow(bool force) {
   String ipStr = WiFi.softAPIP().toString();
   uiDrawApStatus(AP_SSID, AP_PASS, ipStr, clients);
 }
+
+// Регистрируем маршруты один раз: WebServer::stop() не удаляет обработчики.
+void ensureRoutesRegistered() {
+  if (g_routesRegistered) return;
+  g_server.on("/", HTTP_GET, handleRoot);
+  g_server.on("/api/notes", HTTP_GET, handleApiNotes);
+  g_server.on("/api/note", HTTP_GET, handleApiNoteGet);
+  g_server.on("/api/save", HTTP_POST, handleApiSave);
+  g_server.on("/api/delete", HTTP_POST, handleApiDelete);
+  g_server.onNotFound(handleRoot);
+  g_routesRegistered = true;
+}
+
 } // namespace
 
-void webPortalStart() {
-  if (g_active) return;
+void webPortalInit() {
+  ensureRoutesRegistered();
+}
+
+bool webPortalStart() {
+  if (g_active) return true;
+  if (g_locked) return false;
+
+  ensureRoutesRegistered();
 
   WiFi.mode(WIFI_AP);
   WiFi.setTxPower(static_cast<wifi_power_t>(WIFI_MAX_TX_POWER_RAW));
@@ -221,18 +184,14 @@ void webPortalStart() {
   const char* pass = (AP_PASS && AP_PASS[0] != '\0') ? AP_PASS : nullptr;
   WiFi.softAP(AP_SSID, pass, AP_CHANNEL, false, AP_MAX_CONN);
 
-  g_server.on("/", HTTP_GET, handleRoot);
-  g_server.on("/api/notes", HTTP_GET, handleApiNotes);
-  g_server.on("/api/note", HTTP_GET, handleApiNoteGet);
-  g_server.on("/api/save", HTTP_POST, handleApiSave);
-  g_server.on("/api/delete", HTTP_POST, handleApiDelete);
-  g_server.onNotFound(handleRoot);
   g_server.begin();
 
   g_active = true;
+  g_saveOverlayActive = false;
   g_lastClientCount = -1;
   g_lastUiUpdateMs = millis();
   drawStatusNow(true);
+  return true;
 }
 
 void webPortalStop() {
@@ -241,7 +200,16 @@ void webPortalStop() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
   g_active = false;
+  g_saveOverlayActive = false;
+  g_lastClientCount = -1;
   storageRefresh();
+}
+
+void webPortalSetLocked(bool locked) {
+  g_locked = locked;
+  if (g_locked && g_active) {
+    webPortalStop();
+  }
 }
 
 void webPortalPoll() {
@@ -249,6 +217,15 @@ void webPortalPoll() {
   g_server.handleClient();
 
   const uint32_t now = millis();
+  if (g_saveOverlayActive) {
+    if (static_cast<int32_t>(now - g_saveOverlayHideAtMs) >= 0) {
+      g_saveOverlayActive = false;
+      g_lastClientCount = -1;
+      drawStatusNow(true);
+    }
+    return;
+  }
+
   if ((now - g_lastUiUpdateMs) >= 1000) {
     g_lastUiUpdateMs = now;
     drawStatusNow(false);

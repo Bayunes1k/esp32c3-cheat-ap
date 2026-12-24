@@ -1,4 +1,7 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #include <Arduino.h>
+#include <Preferences.h>
 #include "config.h"
 #include "storage_fs.h"
 #include "ui_display.h"
@@ -14,21 +17,48 @@ String g_currentTitle;
 String g_currentBody;
 bool g_panicEncrypted = false;
 
+bool g_noticeActive = false;
+uint32_t g_noticeUntilMs = 0;
+
+Preferences g_prefs;
+static constexpr const char* PREFS_NAMESPACE = "cheatsheet";
+static constexpr const char* PREFS_PANIC_KEY = "panic";
+static constexpr uint32_t NOTICE_DURATION_MS = 1500;
+
 static constexpr size_t TAP_SCROLL_STEP = 3;
 
-// Обратимая маскировка/шифрование для быстрого сокрытия содержимого на экране
+bool loadPanicState() {
+  if (!g_prefs.begin(PREFS_NAMESPACE, true)) {
+    return false;
+  }
+  bool value = g_prefs.getBool(PREFS_PANIC_KEY, false);
+  g_prefs.end();
+  return value;
+}
+
+void savePanicState() {
+  if (!g_prefs.begin(PREFS_NAMESPACE, false)) {
+    return;
+  }
+  g_prefs.putBool(PREFS_PANIC_KEY, g_panicEncrypted);
+  g_prefs.end();
+}
+
+// Обратимая визуальная маскировка для быстрого сокрытия содержимого на экране.
+// Это не криптографическое шифрование: служит только для «паники».
 String obfuscateText(const String& input, bool enabled) {
   if (!enabled) return input;
   String out;
   out.reserve(input.length());
-  static const char* const noise = "#%@!$&*+?~=/\\";
+  static const char noise[] = "#%@!$&*+?~=/\\";
+  const size_t noiseLen = sizeof(noise) - 1;
   for (size_t i = 0; i < input.length(); i++) {
     char c = input[i];
     if (c == '\n' || c == '\r') {
       out += c;
     } else {
       uint8_t x = static_cast<uint8_t>(c) ^ static_cast<uint8_t>(0x5A + (i * 13));
-      out += noise[x % 14];
+      out += noise[x % noiseLen];
     }
   }
   return out;
@@ -58,37 +88,65 @@ void redrawCurrent() {
       uiDrawList(g_selectedNote, storageNoteCount(), displayTitleForNote(item));
     }
   } else if (g_mode == UiMode::READ) {
-    uiDrawReader(
-        obfuscateText(g_currentTitle, g_panicEncrypted),
-        obfuscateText(g_currentBody, g_panicEncrypted),
-        g_scrollOffset);
+    String title = obfuscateText(g_currentTitle, g_panicEncrypted);
+    String body = obfuscateText(g_currentBody, g_panicEncrypted);
+    size_t maxOffset = uiReaderMaxOffset(body);
+    if (g_scrollOffset > maxOffset) {
+      g_scrollOffset = maxOffset;
+    }
+    uiDrawReader(title, body, g_scrollOffset);
   } else if (g_mode == UiMode::AP_EDIT) {
     uiDrawApStatus(AP_SSID, AP_PASS, String(AP_IP), 0);
   }
+}
+
+void showNotice(const char* title, const char* message, UiNoticeKind kind,
+                uint32_t durationMs = NOTICE_DURATION_MS) {
+  uiDrawNotice(String(title), String(message), kind);
+  g_noticeActive = true;
+  g_noticeUntilMs = millis() + durationMs;
 }
 
 void enterReader() {
   const NoteItem* item = storageGetNoteMeta(g_selectedNote);
   if (!item) return;
   String rawBody;
-  if (storageReadNote(item->filename, rawBody)) {
+  ReadNoteResult result = storageReadNote(item->filename, rawBody);
+  if (result == ReadNoteResult::OK) {
     g_currentFilename = item->filename;
     g_currentTitle = item->title;
     g_currentBody = rawBody;
     g_scrollOffset = 0;
     g_mode = UiMode::READ;
     redrawCurrent();
+    return;
   }
+
+  const char* message = "CANNOT READ NOTE";
+  if (result == ReadNoteResult::TOO_LARGE) {
+    message = "NOTE TOO LARGE (MAX 16KB)";
+  } else if (result == ReadNoteResult::NOT_FOUND) {
+    message = "NOTE NOT FOUND";
+  }
+  showNotice("READ ERROR", message, UiNoticeKind::ERROR);
 }
 
-void togglePanicEncryption() {
-  g_panicEncrypted = !g_panicEncrypted;
-  if (g_mode == UiMode::READ && !g_currentFilename.isEmpty()) {
-    String fresh;
-    if (storageReadNote(g_currentFilename, fresh)) {
-      g_currentBody = fresh;
+void setPanicEnabled(bool enabled) {
+  if (g_panicEncrypted == enabled) return;
+
+  if (enabled) {
+    webPortalSetLocked(true);
+    if (g_mode == UiMode::AP_EDIT) {
+      g_mode = UiMode::LIST;
     }
+  } else {
+    webPortalSetLocked(false);
   }
+
+  g_panicEncrypted = enabled;
+  savePanicState();
+
+  // После смены текста меняется число строк — redrawCurrent() зажмёт скролл.
   redrawCurrent();
 }
 
@@ -98,9 +156,18 @@ void toggleApMode() {
     clampSelectedNote();
     g_mode = UiMode::LIST;
     redrawCurrent();
-  } else {
+    return;
+  }
+
+  if (g_panicEncrypted) {
+    showNotice("AP LOCKED", "PANIC MODE IS ACTIVE", UiNoticeKind::ERROR, 1300);
+    return;
+  }
+
+  if (webPortalStart()) {
     g_mode = UiMode::AP_EDIT;
-    webPortalStart();
+  } else {
+    showNotice("AP ERROR", "CANNOT START WI-FI AP", UiNoticeKind::ERROR);
   }
 }
 } // namespace
@@ -113,6 +180,9 @@ void setup() {
   uiShowBoot("Mounting LittleFS...");
   buttonsInit();
 
+  g_panicEncrypted = loadPanicState();
+  webPortalSetLocked(g_panicEncrypted);
+
   if (!storageInit()) {
     uiShowBoot("LittleFS error!");
     while (true) {
@@ -120,21 +190,40 @@ void setup() {
     }
   }
 
+  webPortalInit();
   g_mode = UiMode::LIST;
   redrawCurrent();
 }
 
 void loop() {
   const uint32_t now = millis();
-  ButtonEvent ev = buttonsPoll(now);
 
-  if (ev == ButtonEvent::COMBO_AP_TOGGLE) {
-    toggleApMode();
+  if (g_noticeActive) {
+    if (static_cast<int32_t>(now - g_noticeUntilMs) >= 0) {
+      g_noticeActive = false;
+      redrawCurrent();
+    }
     return;
   }
 
-  if (ev == ButtonEvent::DOUBLE_PANIC_TOGGLE) {
-    togglePanicEncryption();
+  ButtonEvent ev = buttonsPoll(now, g_panicEncrypted);
+
+  if (ev == ButtonEvent::PANIC_ENCRYPT) {
+    if (!g_panicEncrypted) {
+      setPanicEnabled(true);
+    }
+    return;
+  }
+
+  if (ev == ButtonEvent::PANIC_DECRYPT) {
+    if (g_panicEncrypted) {
+      setPanicEnabled(false);
+    }
+    return;
+  }
+
+  if (ev == ButtonEvent::COMBO_AP_TOGGLE) {
+    toggleApMode();
     return;
   }
 
@@ -148,7 +237,6 @@ void loop() {
 
   if (g_mode == UiMode::LIST) {
     size_t count = storageNoteCount();
-    // Верхняя кнопка (GPIO 1) -> вперёд, нижняя (GPIO 5) -> назад
     if ((ev == ButtonEvent::UP_SHORT || ev == ButtonEvent::UP_HOLD_STEP) && count > 0) {
       g_selectedNote = (g_selectedNote + 1) % count;
       redrawCurrent();

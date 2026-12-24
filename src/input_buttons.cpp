@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #include "input_buttons.h"
 #include "config.h"
 
@@ -12,19 +14,86 @@ struct SingleButton {
   bool longFired;
   bool autoScrollActive;
   bool consumedBySpecial;
+  bool pressHadMulti;
+  bool justPressed;
+  bool justReleased;
 };
 
-SingleButton g_btnUp  = {PIN_BTN_UP,  false, false, 0, 0, 0, false, false, false};
-SingleButton g_btnMid = {PIN_BTN_MID, false, false, 0, 0, 0, false, false, false};
-SingleButton g_btnDn  = {PIN_BTN_DN,  false, false, 0, 0, 0, false, false, false};
+SingleButton g_btnUp  = {PIN_BTN_UP,  false, false, 0, 0, 0, false, false, false, false, false, false};
+SingleButton g_btnMid = {PIN_BTN_MID, false, false, 0, 0, 0, false, false, false, false, false, false};
+SingleButton g_btnDn  = {PIN_BTN_DN,  false, false, 0, 0, 0, false, false, false, false, false, false};
 
-bool g_comboArmed     = false;
+// Комбинация всех трёх кнопок (AP).
+bool g_comboArmed  = false;
 uint32_t g_comboStartMs = 0;
-bool g_comboFired     = false;
+bool g_comboFired  = false;
 
-uint8_t g_doubleTapCount  = 0;
-uint32_t g_firstTapTimeMs = 0;
-bool g_bothWerePressed    = false;
+// Распознавание тройного клика средней кнопкой.
+uint8_t g_midClickCount = 0;
+uint32_t g_midLastReleaseMs = 0;
+bool g_midPending = false;
+
+// Двухэтапная расшифровка: удержание верх+низ, затем короткая средняя.
+bool g_decryptChordActive = false;
+bool g_decryptChordQualified = false;
+uint32_t g_decryptChordStartMs = 0;
+bool g_decryptArmed = false;
+uint32_t g_decryptArmedUntilMs = 0;
+
+// Небольшая очередь, чтобы одновременные отпускания кнопок не терялись.
+static constexpr uint8_t EVENT_QUEUE_SIZE = 12;
+ButtonEvent g_eventQueue[EVENT_QUEUE_SIZE];
+uint8_t g_eventHead = 0;
+uint8_t g_eventTail = 0;
+
+void resetButton(SingleButton& b) {
+  b.rawPressed = false;
+  b.debouncedPressed = false;
+  b.lastDebounceMs = 0;
+  b.pressStartMs = 0;
+  b.lastAutoScrollMs = 0;
+  b.longFired = false;
+  b.autoScrollActive = false;
+  b.consumedBySpecial = false;
+  b.pressHadMulti = false;
+  b.justPressed = false;
+  b.justReleased = false;
+}
+
+void resetMidClicks() {
+  g_midClickCount = 0;
+  g_midLastReleaseMs = 0;
+  g_midPending = false;
+}
+
+void resetCombo() {
+  g_comboArmed = false;
+  g_comboStartMs = 0;
+  g_comboFired = false;
+}
+
+void resetDecrypt() {
+  g_decryptChordActive = false;
+  g_decryptChordQualified = false;
+  g_decryptChordStartMs = 0;
+  g_decryptArmed = false;
+  g_decryptArmedUntilMs = 0;
+}
+
+void pushEvent(ButtonEvent ev) {
+  if (ev == ButtonEvent::NONE) return;
+  uint8_t next = static_cast<uint8_t>((g_eventTail + 1) % EVENT_QUEUE_SIZE);
+  if (next == g_eventHead) return; // очередь заполнена — крайне маловероятно
+  g_eventQueue[g_eventTail] = ev;
+  g_eventTail = next;
+}
+
+ButtonEvent popEvent() {
+  if (g_eventHead == g_eventTail) return ButtonEvent::NONE;
+  ButtonEvent ev = g_eventQueue[g_eventHead];
+  g_eventHead = static_cast<uint8_t>((g_eventHead + 1) % EVENT_QUEUE_SIZE);
+  return ev;
+}
 
 void updateSingle(SingleButton& b, uint32_t nowMs) {
   bool reading = (digitalRead(b.pin) == LOW);
@@ -33,170 +102,220 @@ void updateSingle(SingleButton& b, uint32_t nowMs) {
     b.lastDebounceMs = nowMs;
   }
 
-  if ((nowMs - b.lastDebounceMs) >= BTN_DEBOUNCE_MS) {
-    if (b.debouncedPressed != b.rawPressed) {
-      b.debouncedPressed = b.rawPressed;
-      if (b.debouncedPressed) {
-        b.pressStartMs = nowMs;
-        b.lastAutoScrollMs = nowMs;
-        b.longFired = false;
-        b.autoScrollActive = false;
-        b.consumedBySpecial = false;
-      }
+  if ((nowMs - b.lastDebounceMs) >= BTN_DEBOUNCE_MS &&
+      b.debouncedPressed != b.rawPressed) {
+    b.debouncedPressed = b.rawPressed;
+    if (b.debouncedPressed) {
+      b.pressStartMs = nowMs;
+      b.lastAutoScrollMs = nowMs;
+      b.longFired = false;
+      b.autoScrollActive = false;
+      b.consumedBySpecial = false;
+      b.pressHadMulti = false;
+      b.justPressed = true;
+    } else {
+      b.justReleased = true;
     }
   }
-}
-
-void resetCombo() {
-  g_comboArmed = false;
-  g_comboStartMs = 0;
-  g_comboFired = false;
 }
 } // namespace
 
 void buttonsInit() {
-  pinMode(PIN_BTN_UP,  INPUT_PULLUP);
+  pinMode(PIN_BTN_UP, INPUT_PULLUP);
   pinMode(PIN_BTN_MID, INPUT_PULLUP);
-  pinMode(PIN_BTN_DN,  INPUT_PULLUP);
+  pinMode(PIN_BTN_DN, INPUT_PULLUP);
+
+  resetButton(g_btnUp);
+  resetButton(g_btnMid);
+  resetButton(g_btnDn);
   resetCombo();
-  g_doubleTapCount = 0;
-  g_firstTapTimeMs = 0;
-  g_bothWerePressed = false;
+  resetMidClicks();
+  resetDecrypt();
+
+  g_eventHead = 0;
+  g_eventTail = 0;
 }
 
-ButtonEvent buttonsPoll(uint32_t nowMs) {
+ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
   updateSingle(g_btnUp, nowMs);
   updateSingle(g_btnMid, nowMs);
   updateSingle(g_btnDn, nowMs);
+  g_btnUp.justPressed = false;
+  g_btnMid.justPressed = false;
+  g_btnDn.justPressed = false;
 
   const bool u = g_btnUp.debouncedPressed;
   const bool m = g_btnMid.debouncedPressed;
   const bool d = g_btnDn.debouncedPressed;
   const int pressedCount = (u ? 1 : 0) + (m ? 1 : 0) + (d ? 1 : 0);
 
-  // Сбрасываем окно двойного тапа по таймауту
-  if (g_doubleTapCount > 0 && (nowMs - g_firstTapTimeMs) > BTN_DOUBLE_TAP_MS) {
-    g_doubleTapCount = 0;
-    g_firstTapTimeMs = 0;
+  if (pressedCount >= 2) {
+    if (u) g_btnUp.pressHadMulti = true;
+    if (m) g_btnMid.pressHadMulti = true;
+    if (d) g_btnDn.pressHadMulti = true;
   }
 
-  // Двойное одновременное нажатие верхней (GPIO 1) и нижней (GPIO 5) кнопок
-  if (u && d && !m) {
-    if (!g_bothWerePressed) {
-      g_bothWerePressed = true;
-      if (g_doubleTapCount == 0) {
-        g_doubleTapCount = 1;
-        g_firstTapTimeMs = nowMs;
-      } else if ((nowMs - g_firstTapTimeMs) <= BTN_DOUBLE_TAP_MS) {
-        g_doubleTapCount = 0;
-        g_firstTapTimeMs = 0;
-        g_btnUp.consumedBySpecial = true;
-        g_btnDn.consumedBySpecial = true;
-        return ButtonEvent::DOUBLE_PANIC_TOGGLE;
-      } else {
-        g_doubleTapCount = 1;
-        g_firstTapTimeMs = nowMs;
-      }
-    }
-  } else if (!u || !d) {
-    g_bothWerePressed = false;
+  if (!panicActive) {
+    resetDecrypt();
   }
 
-  // Комбинация всех трёх кнопок (AP)
+  // --- Комбинация всех трёх кнопок: Wi-Fi AP ---
   if (pressedCount >= 2) {
     if (!g_comboArmed) {
       g_comboArmed = true;
       g_comboStartMs = nowMs;
       g_comboFired = false;
+      resetMidClicks();
     }
-    if (u && m && d && !g_comboFired) {
-      if ((nowMs - g_comboStartMs) >= BTN_COMBO_HOLD_MS) {
-        g_comboFired = true;
-        g_btnUp.consumedBySpecial = true;
-        g_btnMid.consumedBySpecial = true;
-        g_btnDn.consumedBySpecial = true;
-        return ButtonEvent::COMBO_AP_TOGGLE;
-      }
-    }
-    if ((nowMs - g_comboStartMs) > (BTN_COMBO_WINDOW_MS + BTN_COMBO_HOLD_MS + 400) && !(u && m && d)) {
-      resetCombo();
+    if (u && m && d && !g_comboFired &&
+        (nowMs - g_comboStartMs) >= BTN_COMBO_HOLD_MS) {
+      g_comboFired = true;
+      g_btnUp.consumedBySpecial = true;
+      g_btnMid.consumedBySpecial = true;
+      g_btnDn.consumedBySpecial = true;
+      resetMidClicks();
+      pushEvent(ButtonEvent::COMBO_AP_TOGGLE);
     }
   } else if (pressedCount == 0) {
     resetCombo();
   }
 
-  if (g_comboFired) {
-    if (!u && !m && !d) {
-      resetCombo();
-      g_btnUp.consumedBySpecial = false;
-      g_btnMid.consumedBySpecial = false;
-      g_btnDn.consumedBySpecial = false;
+  // --- Двухэтапная расшифровка (только в режиме паники) ---
+  if (panicActive) {
+    if (g_decryptChordActive) {
+      if (u && d && !m) {
+        if ((nowMs - g_decryptChordStartMs) >= BTN_DECRYPT_HOLD_MS) {
+          g_decryptChordQualified = true;
+        }
+        g_btnUp.consumedBySpecial = true;
+        g_btnDn.consumedBySpecial = true;
+      } else {
+        bool arm = g_decryptChordQualified && !u && !d && !m;
+        g_decryptChordActive = false;
+        g_decryptChordQualified = false;
+        if (arm) {
+          g_decryptArmed = true;
+          g_decryptArmedUntilMs = nowMs + BTN_DECRYPT_CONFIRM_MS;
+          resetMidClicks();
+        }
+      }
+    } else if (u && d && !m && !g_decryptArmed) {
+      g_decryptChordActive = true;
+      g_decryptChordStartMs = nowMs;
+      g_decryptChordQualified = false;
+      g_btnUp.consumedBySpecial = true;
+      g_btnDn.consumedBySpecial = true;
+      resetMidClicks();
     }
-    return ButtonEvent::NONE;
+
+    if (g_decryptArmed &&
+        static_cast<int32_t>(nowMs - g_decryptArmedUntilMs) >= 0) {
+      g_decryptArmed = false;
+    }
   }
 
-  // Средняя кнопка (GPIO 0)
-  if (m && !g_btnMid.consumedBySpecial && !g_btnMid.longFired && !u && !d) {
+  // --- Долгое нажатие средней кнопки ---
+  if (m && !g_btnMid.consumedBySpecial && !g_btnMid.longFired &&
+      !g_comboArmed && pressedCount == 1) {
     if ((nowMs - g_btnMid.pressStartMs) >= BTN_LONG_PRESS_MS) {
       g_btnMid.longFired = true;
-      return ButtonEvent::MID_LONG;
+      g_btnMid.consumedBySpecial = true;
+      g_decryptArmed = false;
+      resetMidClicks();
+      pushEvent(ButtonEvent::MID_LONG);
     }
   }
 
-  static bool prevMid = false;
-  if (prevMid && !m) {
-    if (!g_btnMid.consumedBySpecial && !g_btnMid.longFired && !g_comboArmed) {
-      prevMid = m;
-      return ButtonEvent::MID_SHORT;
-    }
+  // --- Отпускание средней кнопки: тройной клик / подтверждение / MID_SHORT ---
+  if (g_btnMid.justReleased) {
+    g_btnMid.justReleased = false;
+    uint32_t duration = nowMs - g_btnMid.pressStartMs;
+    bool suppressed = g_btnMid.consumedBySpecial || g_btnMid.longFired ||
+                      g_btnMid.pressHadMulti || g_comboArmed;
+    bool confirmDecrypt = g_decryptArmed && !suppressed &&
+                          duration < BTN_LONG_PRESS_MS;
+
     g_btnMid.consumedBySpecial = false;
     g_btnMid.longFired = false;
-  }
-  prevMid = m;
+    g_btnMid.pressHadMulti = false;
 
-  // Верхняя кнопка (GPIO 1): автоскролл при удержании или короткий тап
-  if (u && !d && !m && !g_btnUp.consumedBySpecial) {
+    if (suppressed) {
+      resetMidClicks();
+    } else if (confirmDecrypt) {
+      g_decryptArmed = false;
+      resetMidClicks();
+      pushEvent(ButtonEvent::PANIC_DECRYPT);
+    } else if (duration <= BTN_MULTI_CLICK_MAX_PRESS_MS) {
+      if (g_midClickCount > 0 &&
+          (nowMs - g_midLastReleaseMs) > BTN_MULTI_CLICK_GAP_MS) {
+        resetMidClicks();
+      }
+      g_midClickCount++;
+      g_midLastReleaseMs = nowMs;
+      if (g_midClickCount >= 3) {
+        g_midClickCount = 0;
+        g_midPending = false;
+        pushEvent(ButtonEvent::PANIC_ENCRYPT);
+      } else {
+        g_midPending = true;
+      }
+    } else {
+      resetMidClicks();
+      pushEvent(ButtonEvent::MID_SHORT);
+    }
+  }
+
+  // --- Одиночное среднее нажатие выдаём после окна тройного клика ---
+  if (g_midPending && !m && g_midClickCount > 0 &&
+      (nowMs - g_midLastReleaseMs) >= BTN_MULTI_CLICK_GAP_MS) {
+    bool single = (g_midClickCount == 1);
+    resetMidClicks();
+    if (single) {
+      pushEvent(ButtonEvent::MID_SHORT);
+    }
+  }
+
+  // --- Верхняя кнопка: автоскролл при удержании ---
+  if (u && !d && !m && !g_btnUp.consumedBySpecial && !g_comboArmed &&
+      !g_btnUp.pressHadMulti) {
     if ((nowMs - g_btnUp.pressStartMs) >= BTN_HOLD_START_MS) {
       g_btnUp.autoScrollActive = true;
       if ((nowMs - g_btnUp.lastAutoScrollMs) >= BTN_AUTOSCROLL_MS) {
         g_btnUp.lastAutoScrollMs = nowMs;
-        return ButtonEvent::UP_HOLD_STEP;
+        pushEvent(ButtonEvent::UP_HOLD_STEP);
       }
     }
   }
-
-  static bool prevUp = false;
-  if (prevUp && !u) {
-    if (!g_btnUp.consumedBySpecial && !g_btnUp.autoScrollActive && !g_comboArmed) {
-      prevUp = u;
-      return ButtonEvent::UP_SHORT;
-    }
+  if (g_btnUp.justReleased) {
+    g_btnUp.justReleased = false;
+    bool emit = !g_btnUp.consumedBySpecial && !g_btnUp.autoScrollActive &&
+                !g_comboArmed && !g_btnUp.pressHadMulti;
     g_btnUp.consumedBySpecial = false;
     g_btnUp.autoScrollActive = false;
+    g_btnUp.pressHadMulti = false;
+    if (emit) pushEvent(ButtonEvent::UP_SHORT);
   }
-  prevUp = u;
 
-  // Нижняя кнопка (GPIO 5): автоскролл при удержании или короткий тап
-  if (d && !u && !m && !g_btnDn.consumedBySpecial) {
+  // --- Нижняя кнопка: автоскролл при удержании ---
+  if (d && !u && !m && !g_btnDn.consumedBySpecial && !g_comboArmed &&
+      !g_btnDn.pressHadMulti) {
     if ((nowMs - g_btnDn.pressStartMs) >= BTN_HOLD_START_MS) {
       g_btnDn.autoScrollActive = true;
       if ((nowMs - g_btnDn.lastAutoScrollMs) >= BTN_AUTOSCROLL_MS) {
         g_btnDn.lastAutoScrollMs = nowMs;
-        return ButtonEvent::DN_HOLD_STEP;
+        pushEvent(ButtonEvent::DN_HOLD_STEP);
       }
     }
   }
-
-  static bool prevDn = false;
-  if (prevDn && !d) {
-    if (!g_btnDn.consumedBySpecial && !g_btnDn.autoScrollActive && !g_comboArmed) {
-      prevDn = d;
-      return ButtonEvent::DN_SHORT;
-    }
+  if (g_btnDn.justReleased) {
+    g_btnDn.justReleased = false;
+    bool emit = !g_btnDn.consumedBySpecial && !g_btnDn.autoScrollActive &&
+                !g_comboArmed && !g_btnDn.pressHadMulti;
     g_btnDn.consumedBySpecial = false;
     g_btnDn.autoScrollActive = false;
+    g_btnDn.pressHadMulti = false;
+    if (emit) pushEvent(ButtonEvent::DN_SHORT);
   }
-  prevDn = d;
 
-  return ButtonEvent::NONE;
+  return popEvent();
 }

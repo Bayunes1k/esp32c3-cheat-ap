@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
 #include <Arduino.h>
@@ -10,12 +12,33 @@ struct NoteItem {
   String title;    // Имя файла без ".txt"
 };
 
+enum class ReadNoteResult : uint8_t {
+  OK = 0,
+  TOO_LARGE,
+  NOT_FOUND,
+  INVALID_NAME,
+  IO_ERROR
+};
+
+enum class WriteNoteResult : uint8_t {
+  OK = 0,
+  TOO_LARGE,
+  INVALID_NAME,
+  IO_ERROR
+};
+
+// Прогресс записи: written и total — в байтах UTF-8.
+using NoteWriteProgress = void (*)(size_t written, size_t total, void* ctx);
+
 bool storageInit();
 void storageRefresh();
 size_t storageNoteCount();
 const NoteItem* storageGetNoteMeta(size_t index);
-bool storageReadNote(const String& filename, String& outContent);
-bool storageWriteNote(const String& filename, const String& content);
+
+String storageNormalizeFilename(const String& rawName);
+ReadNoteResult storageReadNote(const String& filename, String& outContent);
+WriteNoteResult storageWriteNote(const String& filename, const String& content,
+                                 NoteWriteProgress progress = nullptr, void* ctx = nullptr);
 bool storageDeleteNote(const String& filename);
 
 size_t storageUsedBytes();

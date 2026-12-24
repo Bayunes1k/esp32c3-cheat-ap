@@ -1,11 +1,26 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #include "storage_fs.h"
 #include "config.h"
 #include <LittleFS.h>
+#include <algorithm>
 
 namespace {
 std::vector<NoteItem> g_notes;
 
-String sanitizeFilename(const String& rawName) {
+String makeTitleFromFilename(const String& filename) {
+  String title = filename;
+  if (title.endsWith(".txt")) {
+    title.remove(title.length() - 4);
+  }
+  if (title.isEmpty()) {
+    return filename;
+  }
+  return title;
+}
+} // namespace
+
+String storageNormalizeFilename(const String& rawName) {
   String clean = rawName;
   clean.trim();
   clean.replace("/", "");
@@ -19,18 +34,6 @@ String sanitizeFilename(const String& rawName) {
   }
   return clean;
 }
-
-String makeTitleFromFilename(const String& filename) {
-  String title = filename;
-  if (title.endsWith(".txt")) {
-    title.remove(title.length() - 4);
-  }
-  if (title.isEmpty()) {
-    return filename;
-  }
-  return title;
-}
-} // namespace
 
 bool storageInit() {
   if (!LittleFS.begin(true, "/littlefs", 10, "spiffs")) {
@@ -68,6 +71,12 @@ void storageRefresh() {
     }
     file = dir.openNextFile();
   }
+
+  // Детерминированный порядок в списке и в веб-интерфейсе.
+  std::sort(g_notes.begin(), g_notes.end(),
+            [](const NoteItem& a, const NoteItem& b) {
+              return a.filename < b.filename;
+            });
 }
 
 size_t storageNoteCount() {
@@ -81,47 +90,80 @@ const NoteItem* storageGetNoteMeta(size_t index) {
   return &g_notes[index];
 }
 
-bool storageReadNote(const String& filename, String& outContent) {
-  String safe = sanitizeFilename(filename);
+ReadNoteResult storageReadNote(const String& filename, String& outContent) {
+  String safe = storageNormalizeFilename(filename);
   if (safe.isEmpty()) {
-    return false;
+    return ReadNoteResult::INVALID_NAME;
   }
   String path = String(NOTES_DIR) + "/" + safe;
+  if (!LittleFS.exists(path)) {
+    return ReadNoteResult::NOT_FOUND;
+  }
   File f = LittleFS.open(path, "r");
   if (!f || f.isDirectory()) {
-    return false;
+    return ReadNoteResult::IO_ERROR;
   }
   if (f.size() > MAX_NOTE_BYTES) {
     f.close();
-    return false;
+    return ReadNoteResult::TOO_LARGE;
   }
   outContent = f.readString();
   outContent.replace("\r\n", "\n");
   f.close();
-  return true;
+  return ReadNoteResult::OK;
 }
 
-bool storageWriteNote(const String& filename, const String& content) {
-  String safe = sanitizeFilename(filename);
-  if (safe.isEmpty() || content.length() > MAX_NOTE_BYTES) {
-    return false;
+WriteNoteResult storageWriteNote(const String& filename, const String& content,
+                                 NoteWriteProgress progress, void* ctx) {
+  String safe = storageNormalizeFilename(filename);
+  if (safe.isEmpty()) {
+    return WriteNoteResult::INVALID_NAME;
+  }
+  if (content.length() > MAX_NOTE_BYTES) {
+    return WriteNoteResult::TOO_LARGE;
   }
   if (!LittleFS.exists(NOTES_DIR)) {
     LittleFS.mkdir(NOTES_DIR);
   }
+
   String path = String(NOTES_DIR) + "/" + safe;
   File f = LittleFS.open(path, "w");
   if (!f) {
-    return false;
+    return WriteNoteResult::IO_ERROR;
   }
-  size_t written = f.print(content);
+
+  const size_t total = content.length();
+  const size_t chunkSize = 512;
+  size_t written = 0;
+
+  if (progress) {
+    progress(0, total, ctx);
+  }
+
+  while (written < total) {
+    size_t chunk = total - written;
+    if (chunk > chunkSize) {
+      chunk = chunkSize;
+    }
+    size_t n = f.write(reinterpret_cast<const uint8_t*>(content.c_str()) + written, chunk);
+    if (n != chunk) {
+      f.close();
+      LittleFS.remove(path);
+      return WriteNoteResult::IO_ERROR;
+    }
+    written += n;
+    if (progress) {
+      progress(written, total, ctx);
+    }
+  }
+
   f.close();
   storageRefresh();
-  return written == content.length();
+  return WriteNoteResult::OK;
 }
 
 bool storageDeleteNote(const String& filename) {
-  String safe = sanitizeFilename(filename);
+  String safe = storageNormalizeFilename(filename);
   if (safe.isEmpty()) {
     return false;
   }

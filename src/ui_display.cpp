@@ -1,29 +1,41 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #include "ui_display.h"
 #include "config.h"
+#include "theme.h"
 #include "storage_fs.h"
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
 #include <vector>
 
-#define USE_CUSTOM_CYRILLIC_FONT
+// Кастомный растровый шрифт с кириллицей (сгенерирован из Terminus, OFL-1.1)
 #include "font_cyrillic.h"
 
 namespace {
 Adafruit_ST7735 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 
-static constexpr uint16_t COLOR_NAVY      = 0x000F;
-static constexpr uint16_t COLOR_MAROON    = 0x7800;
-static constexpr uint16_t COLOR_DARKGREY  = 0x7BEF;
-static constexpr uint16_t COLOR_LIGHTGREY = 0xC618;
-
+// Метрики FontCyrillic: ширина 6 px, шаг 7 px, высота 12 px, yOffset = -10.
 static constexpr int CHAR_W      = 7;
 static constexpr int LINE_STEP_Y = 12;
+static constexpr int FONT_ASCENT = 10;
 static constexpr int MARGIN_X    = 4;
 static constexpr int HEADER_H    = 18;
 static constexpr int HEADER_BASE_Y = 13;
-static constexpr int BODY_TOP_Y  = 31;
-static constexpr int BODY_MAX_H  = TFT_HEIGHT - BODY_TOP_Y - 14;
+static constexpr int BODY_TOP_Y  = 29;   // Базовая линия первой строки; верх глифа на y = 19
+static constexpr int FOOTER_SEP_Y  = 113;
+static constexpr int FOOTER_BASE_Y = 125;
+static constexpr int TEXT_COLS = (TFT_WIDTH - MARGIN_X * 2) / CHAR_W;
+
+int readerVisibleLines() {
+  int lines = (TFT_HEIGHT - (BODY_TOP_Y - FONT_ASCENT)) / LINE_STEP_Y;
+  return (lines > 0) ? lines : 1;
+}
+
+int listVisibleLines() {
+  int lines = (FOOTER_SEP_Y - (BODY_TOP_Y - FONT_ASCENT)) / LINE_STEP_Y;
+  return (lines > 0) ? lines : 1;
+}
 
 uint32_t nextUtf8Codepoint(const String& s, size_t& idx) {
   if (idx >= s.length()) return 0;
@@ -54,7 +66,6 @@ uint32_t nextUtf8Codepoint(const String& s, size_t& idx) {
 }
 
 void appendDisplayGlyph(String& out, uint32_t cp) {
-#ifdef USE_CUSTOM_CYRILLIC_FONT
   if (cp >= 0x20 && cp <= 0x7E) {
     out += static_cast<char>(cp);
   } else if (cp == 0x0401) { // Ё -> 127
@@ -72,13 +83,6 @@ void appendDisplayGlyph(String& out, uint32_t cp) {
   } else {
     out += '?';
   }
-#else
-  if (cp < 0x80) {
-    out += static_cast<char>(cp);
-  } else {
-    out += '?';
-  }
-#endif
 }
 
 String utf8SubstringGlyphs(const String& s, size_t maxChars) {
@@ -164,33 +168,54 @@ void wrapUtf8Lines(const String& rawText, size_t maxCharsPerLine, std::vector<St
 }
 
 void applyBodyFont() {
-#ifdef USE_CUSTOM_CYRILLIC_FONT
   tft.setFont(&FontCyrillic);
   tft.setTextSize(1);
-#else
-  tft.setFont(nullptr);
-  tft.setTextSize(1);
-#endif
 }
 
-// Применяем FontCyrillic и в шапке, чтобы кириллица в заголовке не превращалась в кракозябры
-void drawHeader(const String& title, uint16_t bgColor, uint16_t fgColor) {
+void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16_t bg) {
+  applyBodyFont();
+  tft.setTextColor(fg, bg);
+  tft.setCursor(x, baselineY);
+  tft.print(glyphs);
+}
+
+void printUtf8(int x, int baselineY, const String& text, size_t maxChars, uint16_t fg, uint16_t bg) {
+  printGlyphs(x, baselineY, utf8SubstringGlyphs(text, maxChars), fg, bg);
+}
+
+void drawHeader(const String& title, uint16_t bgColor, uint16_t fgColor,
+                const String& rightText = String()) {
   tft.fillRect(0, 0, TFT_WIDTH, HEADER_H, bgColor);
-#ifdef USE_CUSTOM_CYRILLIC_FONT
-  tft.setFont(&FontCyrillic);
-  tft.setTextSize(1);
-  tft.setTextColor(fgColor, bgColor);
-  tft.setCursor(MARGIN_X, HEADER_BASE_Y);
-  size_t maxTitleChars = static_cast<size_t>((TFT_WIDTH - MARGIN_X * 2) / CHAR_W);
-  tft.print(utf8SubstringGlyphs(title, maxTitleChars));
-#else
-  tft.setFont(nullptr);
-  tft.setTextSize(1);
-  tft.setTextColor(fgColor, bgColor);
-  tft.setCursor(MARGIN_X, 5);
-  size_t maxTitleChars = static_cast<size_t>((TFT_WIDTH - MARGIN_X * 2) / 6);
-  tft.print(utf8SubstringGlyphs(title, maxTitleChars));
-#endif
+
+  size_t rightCols = rightText.length();
+  size_t titleCols = static_cast<size_t>(TEXT_COLS);
+  if (rightCols > 0) {
+    titleCols = (static_cast<size_t>(TEXT_COLS) > rightCols + 1)
+                    ? (static_cast<size_t>(TEXT_COLS) - rightCols - 1)
+                    : 1;
+  }
+
+  printGlyphs(MARGIN_X, HEADER_BASE_Y, utf8SubstringGlyphs(title, titleCols), fgColor, bgColor);
+
+  if (rightCols > 0) {
+    int rightX = TFT_WIDTH - MARGIN_X - static_cast<int>(rightCols) * CHAR_W;
+    printGlyphs(rightX, HEADER_BASE_Y, rightText, fgColor, bgColor);
+  }
+}
+
+String makeStorageFooterText() {
+  const float freeMb = static_cast<float>(storageFreeBytes()) / (1024.0f * 1024.0f);
+  const uint8_t usedPct = storageUsedPercent();
+  char buf[32];
+  snprintf(buf, sizeof(buf), "Free %.2fMB Used %u%%", freeMb,
+           static_cast<unsigned>(usedPct));
+  return String(buf);
+}
+
+void drawStorageFooter() {
+  tft.drawFastHLine(0, FOOTER_SEP_Y, TFT_WIDTH, Theme::kSeparator);
+  printUtf8(MARGIN_X, FOOTER_BASE_Y, makeStorageFooterText(), TEXT_COLS,
+            Theme::kFooterText, Theme::kBackground);
 }
 } // namespace
 
@@ -199,144 +224,184 @@ void uiInit() {
   tft.initR(INITR_BLACKTAB);
   tft.setRotation(1);
   tft.setTextWrap(false);
-  tft.fillScreen(ST77XX_BLACK);
+  tft.fillScreen(Theme::kBackground);
 }
 
 void uiShowBoot(const char* statusText) {
-  tft.fillScreen(ST77XX_BLACK);
-  drawHeader("CHEAT-SHEET C3", COLOR_NAVY, ST77XX_CYAN);
-  applyBodyFont();
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, BODY_TOP_Y);
-  tft.print(utf8SubstringGlyphs(String(statusText), 22));
+  tft.fillScreen(Theme::kBackground);
+  drawHeader("CHEAT-SHEET C3", Theme::kHeaderBootBg, Theme::kHeaderBootFg);
+  printUtf8(MARGIN_X, BODY_TOP_Y, String(statusText), TEXT_COLS,
+            Theme::kText, Theme::kBackground);
 }
 
 void uiDrawList(size_t selectedIndex, size_t totalCount, const String& selectedTitle) {
-  tft.fillScreen(ST77XX_BLACK);
-  char hdr[32];
+  tft.fillScreen(Theme::kBackground);
+
   if (totalCount == 0) {
-    snprintf(hdr, sizeof(hdr), "NOTES (0/0)");
-    drawHeader(hdr, COLOR_MAROON, ST77XX_WHITE);
-    applyBodyFont();
-    tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-    tft.setCursor(MARGIN_X, BODY_TOP_Y);
-    tft.print("No .txt notes");
+    drawHeader("NOTES (0/0)", Theme::kHeaderListEmptyBg, Theme::kHeaderListEmptyFg);
+    printUtf8(MARGIN_X, BODY_TOP_Y, "No .txt notes", TEXT_COLS,
+              Theme::kEmptyText, Theme::kBackground);
+    drawStorageFooter();
     return;
   }
 
+  char hdr[32];
   snprintf(hdr, sizeof(hdr), "NOTES (%u/%u)",
            static_cast<unsigned>(selectedIndex + 1),
            static_cast<unsigned>(totalCount));
-  drawHeader(hdr, ST77XX_BLUE, ST77XX_WHITE);
+  drawHeader(hdr, Theme::kHeaderListBg, Theme::kHeaderListFg);
 
-  size_t maxChars = static_cast<size_t>((TFT_WIDTH - MARGIN_X * 2) / CHAR_W) - 2;
+  size_t maxChars = static_cast<size_t>(TEXT_COLS - 2);
   std::vector<String> lines;
   wrapUtf8Lines(selectedTitle, maxChars, lines);
 
-  applyBodyFont();
-  tft.setTextColor(ST77XX_GREEN, ST77XX_BLACK);
+  const int maxLines = listVisibleLines();
   int y = BODY_TOP_Y;
-  for (size_t i = 0; i < lines.size() && i < 5; i++) {
-    tft.setCursor(MARGIN_X, y);
-    if (i == 0) {
-      tft.print("> ");
-    } else {
-      tft.print("  ");
-    }
-    tft.print(lines[i]);
+  for (size_t i = 0; i < lines.size() && static_cast<int>(i) < maxLines; i++) {
+    printGlyphs(MARGIN_X, y, (i == 0) ? "> " : "  ", Theme::kSelectedText, Theme::kBackground);
+    printGlyphs(MARGIN_X + 2 * CHAR_W, y, lines[i], Theme::kSelectedText, Theme::kBackground);
     y += LINE_STEP_Y;
   }
 
-  tft.setFont(nullptr);
-  tft.setTextSize(1);
-  tft.drawFastHLine(0, TFT_HEIGHT - 14, TFT_WIDTH, COLOR_DARKGREY);
-  tft.setTextColor(COLOR_LIGHTGREY, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, TFT_HEIGHT - 10);
-  tft.print("Up:Next  Mid:Open  Dn:Prev");
+  drawStorageFooter();
+}
+
+size_t uiReaderMaxOffset(const String& body) {
+  std::vector<String> lines;
+  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), lines);
+  size_t totalLines = lines.empty() ? 1 : lines.size();
+  size_t visibleLines = static_cast<size_t>(readerVisibleLines());
+  return (totalLines > visibleLines) ? (totalLines - visibleLines) : 0;
 }
 
 void uiDrawReader(const String& title, const String& body, size_t scrollOffset) {
-  tft.fillScreen(ST77XX_BLACK);
-  drawHeader(title, ST77XX_BLUE, ST77XX_WHITE);
-
-  size_t maxChars = static_cast<size_t>((TFT_WIDTH - MARGIN_X * 2) / CHAR_W);
   std::vector<String> lines;
-  wrapUtf8Lines(body, maxChars, lines);
+  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), lines);
 
-  int visibleLines = BODY_MAX_H / LINE_STEP_Y;
-  if (visibleLines < 1) visibleLines = 1;
+  const int visibleLines = readerVisibleLines();
+  const size_t totalLines = lines.empty() ? 1 : lines.size();
+  const size_t maxOffset = (totalLines > static_cast<size_t>(visibleLines))
+                               ? (totalLines - static_cast<size_t>(visibleLines))
+                               : 0;
+  const size_t startLine = (scrollOffset > maxOffset) ? maxOffset : scrollOffset;
 
-  size_t totalLines = lines.size() > 0 ? lines.size() : 1;
-  size_t maxOffset = (totalLines > static_cast<size_t>(visibleLines))
-                         ? (totalLines - static_cast<size_t>(visibleLines))
-                         : 0;
-  size_t startLine = (scrollOffset > maxOffset) ? maxOffset : scrollOffset;
+  char counter[24];
+  snprintf(counter, sizeof(counter), "%u/%u",
+           static_cast<unsigned>(startLine + 1),
+           static_cast<unsigned>(totalLines));
 
-  applyBodyFont();
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
+  tft.fillScreen(Theme::kBackground);
+  drawHeader(title, Theme::kHeaderReadBg, Theme::kHeaderReadFg, String(counter));
+
   int y = BODY_TOP_Y;
-  for (int i = 0; i < visibleLines && (startLine + static_cast<size_t>(i)) < lines.size(); i++) {
-    tft.setCursor(MARGIN_X, y);
-    tft.print(lines[startLine + static_cast<size_t>(i)]);
+  for (int i = 0; i < visibleLines &&
+                  (startLine + static_cast<size_t>(i)) < lines.size(); i++) {
+    printGlyphs(MARGIN_X, y, lines[startLine + static_cast<size_t>(i)],
+                Theme::kText, Theme::kBackground);
     y += LINE_STEP_Y;
   }
-
-  tft.setFont(nullptr);
-  tft.setTextSize(1);
-  tft.drawFastHLine(0, TFT_HEIGHT - 12, TFT_WIDTH, COLOR_DARKGREY);
-  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, TFT_HEIGHT - 9);
-
-  // Свободное место в мегабайтах, процент заполнения и строка/всего строк
-  const float freeMb = static_cast<float>(storageFreeBytes()) / (1024.0f * 1024.0f);
-  const uint8_t usedPct = storageUsedPercent();
-
-  char foot[44];
-  snprintf(foot, sizeof(foot), "L:%u/%u %.2fMB %u%%",
-           static_cast<unsigned>(startLine + 1),
-           static_cast<unsigned>(totalLines),
-           freeMb,
-           static_cast<unsigned>(usedPct));
-  tft.print(foot);
 }
 
 void uiDrawApStatus(const char* ssid, const char* pass, const String& ipStr, int clientCount) {
-  tft.fillScreen(ST77XX_BLACK);
-  drawHeader("WI-FI AP EDITOR", ST77XX_MAGENTA, ST77XX_WHITE);
+  tft.fillScreen(Theme::kBackground);
+  drawHeader("WI-FI AP EDITOR", Theme::kHeaderApBg, Theme::kHeaderApFg);
 
-  tft.setFont(nullptr);
-  tft.setTextSize(1);
-  int y = 22;
+  auto drawField = [](const char* label, const String& value, int baselineY) {
+    printGlyphs(MARGIN_X, baselineY, label, Theme::kLabel, Theme::kBackground);
+    size_t labelChars = strlen(label);
+    size_t maxValueChars = (static_cast<size_t>(TEXT_COLS) > labelChars)
+                               ? (static_cast<size_t>(TEXT_COLS) - labelChars)
+                               : 1;
+    printGlyphs(MARGIN_X + static_cast<int>(labelChars) * CHAR_W, baselineY,
+                utf8SubstringGlyphs(value, maxValueChars),
+                Theme::kText, Theme::kBackground);
+  };
 
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, y);
-  tft.print("SSID: ");
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.print(ssid);
-  y += 12;
+  int y = BODY_TOP_Y;
+  drawField("SSID: ", String(ssid ? ssid : ""), y);
+  y += LINE_STEP_Y;
+  drawField("PASS: ", String((pass && pass[0] != '\0') ? pass : "(open)"), y);
+  y += LINE_STEP_Y;
+  drawField("IP:   ", ipStr, y);
+  y += LINE_STEP_Y;
+  drawField("Clients: ", String(clientCount), y);
 
-  tft.setTextColor(ST77XX_YELLOW, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, y);
-  tft.print("PASS: ");
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.print((pass && pass[0] != '\0') ? pass : "(open)");
-  y += 12;
+  tft.drawFastHLine(0, FOOTER_SEP_Y, TFT_WIDTH, Theme::kSeparator);
+  printUtf8(MARGIN_X, FOOTER_BASE_Y, "Hold MID: exit AP", TEXT_COLS,
+            Theme::kFooterText, Theme::kBackground);
+}
 
-  tft.setTextColor(ST77XX_CYAN, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, y);
-  tft.print("IP:   ");
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.print(ipStr);
-  y += 12;
+namespace {
+static constexpr int SAVE_BAR_X = 8;
+static constexpr int SAVE_BAR_Y = 58;
+static constexpr int SAVE_BAR_W = 144;
+static constexpr int SAVE_BAR_H = 14;
 
-  tft.setTextColor(ST77XX_GREEN, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, y);
-  tft.print("Clients: ");
-  tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.print(clientCount);
+void drawSaveBar(uint8_t percent) {
+  if (percent > 100) percent = 100;
+  tft.fillRect(SAVE_BAR_X, SAVE_BAR_Y, SAVE_BAR_W, SAVE_BAR_H, Theme::kProgressBorder);
+  tft.fillRect(SAVE_BAR_X + 2, SAVE_BAR_Y + 2, SAVE_BAR_W - 4, SAVE_BAR_H - 4,
+               Theme::kProgressTrack);
+  int fillW = ((SAVE_BAR_W - 4) * static_cast<int>(percent)) / 100;
+  if (fillW > 0) {
+    tft.fillRect(SAVE_BAR_X + 2, SAVE_BAR_Y + 2, fillW, SAVE_BAR_H - 4,
+                 Theme::kProgressFill);
+  }
 
-  tft.drawFastHLine(0, TFT_HEIGHT - 12, TFT_WIDTH, COLOR_DARKGREY);
-  tft.setTextColor(COLOR_LIGHTGREY, ST77XX_BLACK);
-  tft.setCursor(MARGIN_X, TFT_HEIGHT - 9);
-  tft.print("Combo/Hold Mid: Exit AP");
+  // Перерисовываем только область процента, не весь экран.
+  tft.fillRect(0, 82, TFT_WIDTH, 18, Theme::kBackground);
+  char pctText[8];
+  snprintf(pctText, sizeof(pctText), "%u%%", static_cast<unsigned>(percent));
+  int textLen = static_cast<int>(strlen(pctText));
+  int textX = (TFT_WIDTH - textLen * CHAR_W) / 2;
+  printGlyphs(textX, 94, pctText, Theme::kInfo, Theme::kBackground);
+}
+} // namespace
+
+void uiDrawSaveProgress(const String& name, uint8_t percent) {
+  tft.fillScreen(Theme::kBackground);
+  drawHeader("SAVING NOTE", Theme::kHeaderApBg, Theme::kHeaderApFg);
+  printUtf8(MARGIN_X, 37, name, TEXT_COLS, Theme::kText, Theme::kBackground);
+  drawSaveBar(percent);
+}
+
+void uiDrawSaveProgressUpdate(uint8_t percent) {
+  drawSaveBar(percent);
+}
+
+void uiDrawSaveResult(bool ok, const String& name) {
+  tft.fillScreen(Theme::kBackground);
+  drawHeader(ok ? "SAVED" : "SAVE ERROR",
+             ok ? Theme::kSuccess : Theme::kError,
+             Theme::kText);
+  printUtf8(MARGIN_X, BODY_TOP_Y, name, TEXT_COLS, Theme::kText, Theme::kBackground);
+  printUtf8(MARGIN_X, BODY_TOP_Y + LINE_STEP_Y,
+            ok ? "Saved to LittleFS" : "Write failed",
+            TEXT_COLS,
+            ok ? Theme::kSuccess : Theme::kError,
+            Theme::kBackground);
+}
+
+void uiDrawNotice(const String& title, const String& message, UiNoticeKind kind) {
+  uint16_t headerBg = Theme::kHeaderReadBg;
+  uint16_t bodyColor = Theme::kInfo;
+  if (kind == UiNoticeKind::ERROR) {
+    headerBg = Theme::kError;
+    bodyColor = Theme::kError;
+  } else if (kind == UiNoticeKind::SUCCESS) {
+    headerBg = Theme::kSuccess;
+    bodyColor = Theme::kSuccess;
+  }
+
+  tft.fillScreen(Theme::kBackground);
+  drawHeader(title, headerBg, Theme::kText);
+
+  std::vector<String> lines;
+  wrapUtf8Lines(message, static_cast<size_t>(TEXT_COLS), lines);
+  const int maxLines = readerVisibleLines();
+  int y = BODY_TOP_Y;
+  for (size_t i = 0; i < lines.size() && static_cast<int>(i) < maxLines; i++) {
+    printGlyphs(MARGIN_X, y, lines[i], bodyColor, Theme::kBackground);
+    y += LINE_STEP_Y;
+  }
 }

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Bayunes1k
+// SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
 #include <Arduino.h>
@@ -9,8 +11,19 @@ enum class UiMode : uint8_t {
   AP_EDIT
 };
 
+enum class UiNoticeKind : uint8_t {
+  INFO,
+  ERROR,
+  SUCCESS
+};
+
 void uiInit();
 void uiShowBoot(const char* statusText);
 void uiDrawList(size_t selectedIndex, size_t totalCount, const String& selectedTitle);
 void uiDrawReader(const String& title, const String& body, size_t scrollOffset);
+size_t uiReaderMaxOffset(const String& body);
 void uiDrawApStatus(const char* ssid, const char* pass, const String& ipStr, int clientCount);
+void uiDrawSaveProgress(const String& name, uint8_t percent);
+void uiDrawSaveProgressUpdate(uint8_t percent);
+void uiDrawSaveResult(bool ok, const String& name);
+void uiDrawNotice(const String& title, const String& message, UiNoticeKind kind);
