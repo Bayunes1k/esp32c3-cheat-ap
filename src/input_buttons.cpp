@@ -15,16 +15,16 @@ struct SingleButton {
   bool autoScrollActive;
   bool consumedBySpecial;
   bool pressHadMulti;
-  bool justPressed;
   bool justReleased;
 };
 
-SingleButton g_btnUp  = {PIN_BTN_UP,  false, false, 0, 0, 0, false, false, false, false, false, false};
-SingleButton g_btnMid = {PIN_BTN_MID, false, false, 0, 0, 0, false, false, false, false, false, false};
-SingleButton g_btnDn  = {PIN_BTN_DN,  false, false, 0, 0, 0, false, false, false, false, false, false};
+SingleButton g_btnUp  = {PIN_BTN_UP,  false, false, 0, 0, 0, false, false, false, false, false};
+SingleButton g_btnMid = {PIN_BTN_MID, false, false, 0, 0, 0, false, false, false, false, false};
+SingleButton g_btnDn  = {PIN_BTN_DN,  false, false, 0, 0, 0, false, false, false, false, false};
 
 // Комбинация всех трёх кнопок (AP).
 bool g_comboArmed  = false;
+bool g_comboAllHeld = false;
 uint32_t g_comboStartMs = 0;
 bool g_comboFired  = false;
 
@@ -56,7 +56,6 @@ void resetButton(SingleButton& b) {
   b.autoScrollActive = false;
   b.consumedBySpecial = false;
   b.pressHadMulti = false;
-  b.justPressed = false;
   b.justReleased = false;
 }
 
@@ -68,6 +67,7 @@ void resetMidClicks() {
 
 void resetCombo() {
   g_comboArmed = false;
+  g_comboAllHeld = false;
   g_comboStartMs = 0;
   g_comboFired = false;
 }
@@ -112,7 +112,6 @@ void updateSingle(SingleButton& b, uint32_t nowMs) {
       b.autoScrollActive = false;
       b.consumedBySpecial = false;
       b.pressHadMulti = false;
-      b.justPressed = true;
     } else {
       b.justReleased = true;
     }
@@ -140,9 +139,6 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
   updateSingle(g_btnUp, nowMs);
   updateSingle(g_btnMid, nowMs);
   updateSingle(g_btnDn, nowMs);
-  g_btnUp.justPressed = false;
-  g_btnMid.justPressed = false;
-  g_btnDn.justPressed = false;
 
   const bool u = g_btnUp.debouncedPressed;
   const bool m = g_btnMid.debouncedPressed;
@@ -163,18 +159,27 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
   if (pressedCount >= 2) {
     if (!g_comboArmed) {
       g_comboArmed = true;
-      g_comboStartMs = nowMs;
+      g_comboAllHeld = false;
       g_comboFired = false;
       resetMidClicks();
     }
-    if (u && m && d && !g_comboFired &&
-        (nowMs - g_comboStartMs) >= BTN_COMBO_HOLD_MS) {
-      g_comboFired = true;
-      g_btnUp.consumedBySpecial = true;
-      g_btnMid.consumedBySpecial = true;
-      g_btnDn.consumedBySpecial = true;
-      resetMidClicks();
-      pushEvent(ButtonEvent::COMBO_AP_TOGGLE);
+    if (u && m && d) {
+      // Отсчёт 0,6 с начинается только когда нажаты все три кнопки.
+      if (!g_comboAllHeld) {
+        g_comboAllHeld = true;
+        g_comboStartMs = nowMs;
+      }
+      if (!g_comboFired &&
+          (nowMs - g_comboStartMs) >= BTN_COMBO_HOLD_MS) {
+        g_comboFired = true;
+        g_btnUp.consumedBySpecial = true;
+        g_btnMid.consumedBySpecial = true;
+        g_btnDn.consumedBySpecial = true;
+        resetMidClicks();
+        pushEvent(ButtonEvent::COMBO_AP_TOGGLE);
+      }
+    } else {
+      g_comboAllHeld = false;
     }
   } else if (pressedCount == 0) {
     resetCombo();
@@ -189,14 +194,28 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
         }
         g_btnUp.consumedBySpecial = true;
         g_btnDn.consumedBySpecial = true;
-      } else {
-        bool arm = g_decryptChordQualified && !u && !d && !m;
+      } else if (!u && !d && !m) {
+        bool arm = g_decryptChordQualified;
         g_decryptChordActive = false;
         g_decryptChordQualified = false;
         if (arm) {
           g_decryptArmed = true;
           g_decryptArmedUntilMs = nowMs + BTN_DECRYPT_CONFIRM_MS;
           resetMidClicks();
+        }
+      } else if (m) {
+        // Средняя нажата до того, как отпущены обе боковые — отменяем.
+        g_decryptChordActive = false;
+        g_decryptChordQualified = false;
+      } else {
+        // Одна из боковых уже отпущена. Если 2 секунды ещё не набраны —
+        // комбинация отменяется; если набраны — ждём отпускания второй.
+        if (g_decryptChordQualified) {
+          if (u) g_btnUp.consumedBySpecial = true;
+          if (d) g_btnDn.consumedBySpecial = true;
+        } else {
+          g_decryptChordActive = false;
+          g_decryptChordQualified = false;
         }
       }
     } else if (u && d && !m && !g_decryptArmed) {

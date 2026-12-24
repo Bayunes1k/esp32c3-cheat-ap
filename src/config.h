@@ -34,8 +34,7 @@ static constexpr uint32_t BTN_MULTI_CLICK_GAP_MS   = 350;  // Максималь
 static constexpr uint32_t BTN_MULTI_CLICK_MAX_PRESS_MS = 400; // Нажатие длиннее не считается частью тройного клика
 static constexpr uint32_t BTN_DECRYPT_HOLD_MS      = 2000; // Удержание верхней + нижней для первого этапа расшифровки
 static constexpr uint32_t BTN_DECRYPT_CONFIRM_MS   = 3000; // Окно для подтверждения средней кнопкой
-static constexpr uint32_t BTN_COMBO_WINDOW_MS      = 180;
-static constexpr uint32_t BTN_COMBO_HOLD_MS        = 600;
+static constexpr uint32_t BTN_COMBO_HOLD_MS        = 600;  // Удержание всех трёх кнопок для входа/выхода из AP
 
 // --- Хранилище шпаргалок в LittleFS ---
 static constexpr const char* NOTES_DIR      = "/notes";
