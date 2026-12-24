@@ -1,0 +1,29 @@
+# Third-party notices
+
+Проект распространяется под GPL-3.0-only (см. `LICENSE`), но использует следующие сторонние компоненты и данные.
+
+## Terminus Font
+
+- **Компонент:** растровый шрифт Terminus 4.49.1 (`ter-u12n.bdf`), на основе которого сгенерирован `src/font_cyrillic.h` (12 px, кириллица и базовый ASCII).
+- **Автор:** Dimitar Toshkov Zhekov.
+- **Лицензия:** SIL Open Font License, Version 1.1 (OFL-1.1).
+- Полный текст лицензии: `licenses/OFL-1.1.txt`.
+
+## Adafruit GFX Library
+
+- **Компонент:** `adafruit/Adafruit GFX Library` (подключается через PlatformIO, в репозитории не хранится).
+- **Автор:** Adafruit Industries.
+- **Лицензия:** BSD-3-Clause.
+
+## Adafruit ST7735 and ST7789 Library
+
+- **Компонент:** `adafruit/Adafruit ST7735 and ST7789 Library` (подключается через PlatformIO, в репозитории не хранится).
+- **Автор:** Adafruit Industries.
+- **Лицензия:** BSD-3-Clause.
+
+## ESP32 Arduino Core / ESP-IDF
+
+- **Компоненты:** платформа `espressif32` для PlatformIO, Arduino-ESP32 и ESP-IDF (подключаются через PlatformIO, в репозитории не хранятся).
+- **Лицензии:** LGPL-2.1-or-later (Arduino-ESP32), Apache-2.0 (ESP-IDF).
+
+Тексты лицензий сторонних библиотек находятся в их собственных репозиториях и в среде PlatformIO.
