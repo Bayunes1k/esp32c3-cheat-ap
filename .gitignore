@@ -1,0 +1,13 @@
+# PlatformIO build and local tooling artefacts
+.pio/
+.cache/
+.vscode/
+compile_commands.json
+.clangd
+
+# Editor / OS junk
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
