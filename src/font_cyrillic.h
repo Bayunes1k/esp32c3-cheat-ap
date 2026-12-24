@@ -1,4 +1,5 @@
 // Generated from Terminus Font 4.49.1 (ter-u12n.bdf).
+// Copyright (C) 2020 Dimitar Toshkov Zhekov.
 // The font data is licensed under the SIL Open Font License 1.1; see licenses/OFL-1.1.txt.
 // SPDX-License-Identifier: OFL-1.1
 #pragma once

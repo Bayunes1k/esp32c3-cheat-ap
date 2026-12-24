@@ -13,13 +13,13 @@
 
 - **Компонент:** `adafruit/Adafruit GFX Library` (подключается через PlatformIO, в репозитории не хранится).
 - **Автор:** Adafruit Industries.
-- **Лицензия:** BSD-3-Clause.
+- **Лицензия:** BSD-2-Clause (см. `license.txt` в составе библиотеки).
 
 ## Adafruit ST7735 and ST7789 Library
 
 - **Компонент:** `adafruit/Adafruit ST7735 and ST7789 Library` (подключается через PlatformIO, в репозитории не хранится).
-- **Автор:** Adafruit Industries.
-- **Лицензия:** BSD-3-Clause.
+- **Автор:** Adafruit Industries (Limor Fried / Ladyada).
+- **Лицензия:** MIT (указана в заголовках исходных файлов библиотеки).
 
 ## ESP32 Arduino Core / ESP-IDF
 
