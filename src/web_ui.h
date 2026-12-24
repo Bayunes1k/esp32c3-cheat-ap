@@ -89,7 +89,7 @@ document.querySelectorAll('button').forEach(btn=>{
   ['pointerup','pointercancel','pointerleave','blur'].forEach(ev=>btn.addEventListener(ev,off));
 });
 
-async function refreshList(selectName){
+async function refreshList(selectName,loadContent=true){
   const r=await fetch('/api/notes');
   if(!r.ok)throw new Error('notes');
   const d=await r.json();
@@ -102,18 +102,32 @@ async function refreshList(selectName){
     sel.appendChild(o);
   }
   if(selectName)sel.value=selectName;
-  if(sel.value)await loadSelected();
+  if(loadContent&&sel.value)await loadSelected();
 }
 async function loadSelected(){
   const name=$('noteList').value;
   if(!name)return;
   setSt('Загрузка: '+name);
-  const r=await fetch('/api/note?name='+encodeURIComponent(name));
-  if(!r.ok){setSt('Не удалось загрузить заметку','err');return;}
-  const txt=await r.text();
-  $('fname').value=name;
-  $('body').value=txt;
-  setSt('Загружено: '+name);
+  try{
+    const r=await fetch('/api/note?name='+encodeURIComponent(name));
+    if(r.status===413){setSt('Слишком большая заметка для загрузки (максимум 16 КБ)','err');return;}
+    if(r.status===404){setSt('Заметка не найдена','err');return;}
+    if(!r.ok){setSt('Не удалось загрузить заметку','err');return;}
+    const txt=await r.text();
+    $('fname').value=name;
+    $('body').value=txt;
+    setSt('Загружено: '+name);
+  }catch(e){
+    setSt('Нет соединения с устройством','err');
+  }
+}
+function saveErrorText(status,d){
+  if(d&&d.error==='too_many_notes')return 'Достигнут лимит: максимум 64 заметки';
+  if(status===413||(d&&d.error==='too_large'))return 'Слишком большая заметка (максимум 16 КБ)';
+  if(d&&d.error==='bad_name')return 'Недопустимое имя файла';
+  if(d&&d.error==='io')return 'Ошибка записи в память устройства';
+  if(status===400)return 'Некорректный запрос';
+  return 'Ошибка сохранения';
 }
 function newNote(){
   const idx=String(Date.now()).slice(-4);
@@ -157,12 +171,11 @@ function saveNote(){
     if(xhr.status===200&&d&&d.ok){
       showProgress(100,'success');
       setSt('Сохранено: '+d.filename,'ok');
-      try{await refreshList(d.filename);}catch(e){}
+      try{await refreshList(d.filename,false);}catch(e){}
       hideProgressSoon(1500);
     }else{
       showProgress(100,'error');
-      if(xhr.status===413)setSt('Слишком большая заметка (максимум 16 КБ)','err');
-      else setSt('Ошибка сохранения','err');
+      setSt(saveErrorText(xhr.status,d),'err');
     }
     setBusy(false);
   };
@@ -190,8 +203,8 @@ async function delNote(){
     if(r.ok){
       $('fname').value='';
       $('body').value='';
+      try{await refreshList('');}catch(e){}
       setSt('Удалено: '+name,'ok');
-      await refreshList('');
     }else{
       setSt('Ошибка удаления','err');
     }

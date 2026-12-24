@@ -23,6 +23,7 @@ enum class ReadNoteResult : uint8_t {
 enum class WriteNoteResult : uint8_t {
   OK = 0,
   TOO_LARGE,
+  TOO_MANY_NOTES,
   INVALID_NAME,
   IO_ERROR
 };

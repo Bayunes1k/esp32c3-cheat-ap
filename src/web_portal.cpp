@@ -36,6 +36,21 @@ String escapeJson(const String& in) {
   return out;
 }
 
+String writeErrorDetail(WriteNoteResult result) {
+  switch (result) {
+    case WriteNoteResult::TOO_LARGE:
+      return "MAX 16KB PER NOTE";
+    case WriteNoteResult::TOO_MANY_NOTES:
+      return "MAX 64 NOTES";
+    case WriteNoteResult::INVALID_NAME:
+      return "BAD FILE NAME";
+    case WriteNoteResult::IO_ERROR:
+      return "FS WRITE ERROR";
+    default:
+      return "WRITE FAILED";
+  }
+}
+
 void handleSaveProgress(size_t written, size_t total, void*) {
   uint8_t percent = 100;
   if (total > 0) {
@@ -108,7 +123,7 @@ void handleApiSave() {
 
   g_saveOverlayActive = true;
   g_saveOverlayHideAtMs = millis() + 1000;
-  uiDrawSaveResult(ok, g_saveDisplayName);
+  uiDrawSaveResult(ok, g_saveDisplayName, writeErrorDetail(result));
 
   if (ok) {
     String resp = "{\"ok\":true,\"filename\":\"" + escapeJson(fixedName) + "\"}";
@@ -116,6 +131,9 @@ void handleApiSave() {
   } else if (result == WriteNoteResult::TOO_LARGE) {
     g_server.send(413, "application/json; charset=utf-8",
                   "{\"ok\":false,\"error\":\"too_large\",\"max_bytes\":16384}");
+  } else if (result == WriteNoteResult::TOO_MANY_NOTES) {
+    g_server.send(409, "application/json; charset=utf-8",
+                  "{\"ok\":false,\"error\":\"too_many_notes\",\"max_notes\":64}");
   } else if (result == WriteNoteResult::INVALID_NAME) {
     g_server.send(400, "application/json; charset=utf-8",
                   "{\"ok\":false,\"error\":\"bad_name\"}");

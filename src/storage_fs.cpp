@@ -127,6 +127,15 @@ WriteNoteResult storageWriteNote(const String& filename, const String& content,
   }
 
   String path = String(NOTES_DIR) + "/" + safe;
+  if (!LittleFS.exists(path)) {
+    // Лимит на количество заметок проверяем только для нового файла:
+    // существующую заметку можно перезаписать и при 64 занятых слотах.
+    storageRefresh();
+    if (g_notes.size() >= MAX_NOTES_COUNT) {
+      return WriteNoteResult::TOO_MANY_NOTES;
+    }
+  }
+
   File f = LittleFS.open(path, "w");
   if (!f) {
     return WriteNoteResult::IO_ERROR;

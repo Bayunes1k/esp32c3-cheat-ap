@@ -327,7 +327,7 @@ void uiDrawApStatus(const char* ssid, const char* pass, const String& ipStr, int
   drawField("Clients: ", String(clientCount), y);
 
   tft.drawFastHLine(0, FOOTER_SEP_Y, TFT_WIDTH, Theme::kSeparator);
-  printUtf8(MARGIN_X, FOOTER_BASE_Y, "Hold MID: exit AP", TEXT_COLS,
+  printUtf8(MARGIN_X, FOOTER_BASE_Y, "COMBO/MID: EXIT AP", TEXT_COLS,
             Theme::kFooterText, Theme::kBackground);
 }
 
@@ -369,14 +369,16 @@ void uiDrawSaveProgressUpdate(uint8_t percent) {
   drawSaveBar(percent);
 }
 
-void uiDrawSaveResult(bool ok, const String& name) {
+void uiDrawSaveResult(bool ok, const String& name, const String& detail) {
   tft.fillScreen(Theme::kBackground);
   drawHeader(ok ? "SAVED" : "SAVE ERROR",
              ok ? Theme::kSuccess : Theme::kError,
              Theme::kText);
   printUtf8(MARGIN_X, BODY_TOP_Y, name, TEXT_COLS, Theme::kText, Theme::kBackground);
+  String message = ok ? String("Saved to LittleFS")
+                      : (detail.isEmpty() ? String("Write failed") : detail);
   printUtf8(MARGIN_X, BODY_TOP_Y + LINE_STEP_Y,
-            ok ? "Saved to LittleFS" : "Write failed",
+            message,
             TEXT_COLS,
             ok ? Theme::kSuccess : Theme::kError,
             Theme::kBackground);

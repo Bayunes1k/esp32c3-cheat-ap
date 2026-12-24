@@ -25,5 +25,6 @@ size_t uiReaderMaxOffset(const String& body);
 void uiDrawApStatus(const char* ssid, const char* pass, const String& ipStr, int clientCount);
 void uiDrawSaveProgress(const String& name, uint8_t percent);
 void uiDrawSaveProgressUpdate(uint8_t percent);
-void uiDrawSaveResult(bool ok, const String& name);
+void uiDrawSaveResult(bool ok, const String& name,
+                      const String& detail = String());
 void uiDrawNotice(const String& title, const String& message, UiNoticeKind kind);
