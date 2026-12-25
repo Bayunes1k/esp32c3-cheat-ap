@@ -88,16 +88,20 @@ void redrawCurrent() {
       uiDrawList(g_selectedNote, storageNoteCount(), displayTitleForNote(item));
     }
   } else if (g_mode == UiMode::READ) {
-    String title = obfuscateText(g_currentTitle, g_panicEncrypted);
-    String body = obfuscateText(g_currentBody, g_panicEncrypted);
-    size_t maxOffset = uiReaderMaxOffset(body);
+    size_t maxOffset = uiReaderMaxOffset();
     if (g_scrollOffset > maxOffset) {
       g_scrollOffset = maxOffset;
     }
-    uiDrawReader(title, body, g_scrollOffset);
+    uiDrawReader(g_scrollOffset);
   } else if (g_mode == UiMode::AP_EDIT) {
     uiDrawApStatus(AP_SSID, AP_PASS, String(AP_IP), 0);
   }
+}
+
+void prepareReaderDisplay() {
+  String title = obfuscateText(g_currentTitle, g_panicEncrypted);
+  String body = obfuscateText(g_currentBody, g_panicEncrypted);
+  uiReaderPrepare(title, body);
 }
 
 void showNotice(const char* title, const char* message, UiNoticeKind kind,
@@ -118,6 +122,7 @@ void enterReader() {
     g_currentBody = rawBody;
     g_scrollOffset = 0;
     g_mode = UiMode::READ;
+    prepareReaderDisplay();
     redrawCurrent();
     return;
   }
@@ -146,7 +151,10 @@ void setPanicEnabled(bool enabled) {
   g_panicEncrypted = enabled;
   savePanicState();
 
-  // После смены текста меняется число строк — redrawCurrent() зажмёт скролл.
+  // Текст в кэше чтения меняется (маскировка/расшифровка) — готовим его заново.
+  if (g_mode == UiMode::READ) {
+    prepareReaderDisplay();
+  }
   redrawCurrent();
 }
 

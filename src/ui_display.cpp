@@ -15,6 +15,12 @@
 namespace {
 Adafruit_ST7735 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 
+// Кэш текущей заметки в режиме чтения: текст переносится по строкам один раз
+// при открытии заметки/смене паники, а прокрутка только перерисовывает
+// видимое окно. Так скорость автоскролла не зависит от размера заметки.
+String g_readerTitle;
+std::vector<String> g_readerLines;
+
 // Метрики FontCyrillic: ширина 6 px, шаг 7 px, высота 12 px, yOffset = -10.
 static constexpr int CHAR_W      = 7;
 static constexpr int LINE_STEP_Y = 12;
@@ -266,23 +272,20 @@ void uiDrawList(size_t selectedIndex, size_t totalCount, const String& selectedT
   drawStorageFooter();
 }
 
-size_t uiReaderMaxOffset(const String& body) {
-  std::vector<String> lines;
-  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), lines);
-  size_t totalLines = lines.empty() ? 1 : lines.size();
+void uiReaderPrepare(const String& title, const String& body) {
+  g_readerTitle = title;
+  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), g_readerLines);
+}
+
+size_t uiReaderMaxOffset() {
+  size_t totalLines = g_readerLines.empty() ? 1 : g_readerLines.size();
   size_t visibleLines = static_cast<size_t>(readerVisibleLines());
   return (totalLines > visibleLines) ? (totalLines - visibleLines) : 0;
 }
 
-void uiDrawReader(const String& title, const String& body, size_t scrollOffset) {
-  std::vector<String> lines;
-  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), lines);
-
-  const int visibleLines = readerVisibleLines();
-  const size_t totalLines = lines.empty() ? 1 : lines.size();
-  const size_t maxOffset = (totalLines > static_cast<size_t>(visibleLines))
-                               ? (totalLines - static_cast<size_t>(visibleLines))
-                               : 0;
+void uiDrawReader(size_t scrollOffset) {
+  const size_t totalLines = g_readerLines.empty() ? 1 : g_readerLines.size();
+  const size_t maxOffset = uiReaderMaxOffset();
   const size_t startLine = (scrollOffset > maxOffset) ? maxOffset : scrollOffset;
 
   char counter[24];
@@ -291,12 +294,13 @@ void uiDrawReader(const String& title, const String& body, size_t scrollOffset) 
            static_cast<unsigned>(totalLines));
 
   tft.fillScreen(Theme::kBackground);
-  drawHeader(title, Theme::kHeaderReadBg, Theme::kHeaderReadFg, String(counter));
+  drawHeader(g_readerTitle, Theme::kHeaderReadBg, Theme::kHeaderReadFg, String(counter));
 
+  const int visibleLines = readerVisibleLines();
   int y = BODY_TOP_Y;
   for (int i = 0; i < visibleLines &&
-                  (startLine + static_cast<size_t>(i)) < lines.size(); i++) {
-    printGlyphs(MARGIN_X, y, lines[startLine + static_cast<size_t>(i)],
+                  (startLine + static_cast<size_t>(i)) < g_readerLines.size(); i++) {
+    printGlyphs(MARGIN_X, y, g_readerLines[startLine + static_cast<size_t>(i)],
                 Theme::kText, Theme::kBackground);
     y += LINE_STEP_Y;
   }
