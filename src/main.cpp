@@ -23,7 +23,7 @@ uint32_t g_noticeUntilMs = 0;
 Preferences g_prefs;
 static constexpr const char* PREFS_NAMESPACE = "cheatsheet";
 static constexpr const char* PREFS_PANIC_KEY = "panic";
-static constexpr uint32_t NOTICE_DURATION_MS = 1500;
+static constexpr uint32_t NOTICE_DURATION_MS = 2000;
 
 static constexpr size_t TAP_SCROLL_STEP = 3;
 
@@ -101,7 +101,8 @@ void redrawCurrent() {
 void prepareReaderDisplay() {
   String title = obfuscateText(g_currentTitle, g_panicEncrypted);
   String body = obfuscateText(g_currentBody, g_panicEncrypted);
-  uiReaderPrepare(title, body);
+  // В режиме паники показываем шум как есть, без разбора разметки.
+  uiReaderPrepare(title, body, !g_panicEncrypted);
 }
 
 void showNotice(const char* title, const char* message, UiNoticeKind kind,
@@ -168,7 +169,7 @@ void toggleApMode() {
   }
 
   if (g_panicEncrypted) {
-    showNotice("AP LOCKED", "PANIC MODE IS ACTIVE", UiNoticeKind::ERROR, 1300);
+    showNotice("AP LOCKED", "PANIC MODE IS ACTIVE", UiNoticeKind::ERROR);
     return;
   }
 

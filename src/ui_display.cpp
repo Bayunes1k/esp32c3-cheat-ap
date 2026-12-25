@@ -21,6 +21,19 @@ Adafruit_ST7735 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 String g_readerTitle;
 std::vector<String> g_readerLines;
 
+// Служебные байты в строках дисплея: переключают стиль следующего текста.
+// Сами по себе глифами не являются, поэтому в шрифте их нет.
+static constexpr uint8_t GLYPH_BOLD_TOGGLE = 0x01;
+static constexpr uint8_t GLYPH_ACCENT_TOGGLE = 0x02;
+
+static constexpr uint8_t STYLE_BOLD = 0x01;
+static constexpr uint8_t STYLE_ACCENT = 0x02;
+
+struct StyledGlyph {
+  uint8_t glyph;
+  uint8_t style;
+};
+
 // Метрики FontCyrillic: ширина 6 px, шаг 7 px, высота 12 px, yOffset = -10.
 static constexpr int CHAR_W      = 7;
 static constexpr int LINE_STEP_Y = 12;
@@ -71,24 +84,38 @@ uint32_t nextUtf8Codepoint(const String& s, size_t& idx) {
   return '?';
 }
 
-void appendDisplayGlyph(String& out, uint32_t cp) {
-  if (cp >= 0x20 && cp <= 0x7E) {
-    out += static_cast<char>(cp);
-  } else if (cp == 0x0401) { // Ё -> 127
-    out += static_cast<char>(127);
-  } else if (cp >= 0x0410 && cp <= 0x042F) { // А..Я -> 128..159
-    out += static_cast<char>(128 + (cp - 0x0410));
-  } else if (cp >= 0x0430 && cp <= 0x044F) { // а..я -> 160..191
-    out += static_cast<char>(160 + (cp - 0x0430));
-  } else if (cp == 0x0451) { // ё -> 192
-    out += static_cast<char>(192);
-  } else if (cp == 0x2014 || cp == 0x2013) {
-    out += '-';
-  } else if (cp == 0x00AB || cp == 0x00BB) {
-    out += '"';
-  } else {
-    out += '?';
+uint8_t findSymbolGlyph(uint32_t cp) {
+  size_t lo = 0;
+  size_t hi = sizeof(FontCyrillicSymbols) / sizeof(FontCyrillicSymbols[0]);
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    uint32_t value = FontCyrillicSymbols[mid].codepoint;
+    if (value == cp) return FontCyrillicSymbols[mid].glyph;
+    if (value < cp) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
   }
+  return 0;
+}
+
+uint8_t displayGlyphFor(uint32_t cp) {
+  if (cp == '\t' || cp == 0x00A0) { // табуляция и неразрывный пробел
+    return ' ';
+  } else if (cp >= 0x20 && cp <= 0x7E) {
+    return static_cast<uint8_t>(cp);
+  } else if (cp == 0x0401) { // Ё -> 127
+    return 127;
+  } else if (cp >= 0x0410 && cp <= 0x042F) { // А..Я -> 128..159
+    return static_cast<uint8_t>(128 + (cp - 0x0410));
+  } else if (cp >= 0x0430 && cp <= 0x044F) { // а..я -> 160..191
+    return static_cast<uint8_t>(160 + (cp - 0x0430));
+  } else if (cp == 0x0451) { // ё -> 192
+    return 192;
+  }
+  uint8_t symbol = findSymbolGlyph(cp);
+  return symbol ? symbol : static_cast<uint8_t>('?');
 }
 
 String utf8SubstringGlyphs(const String& s, size_t maxChars) {
@@ -98,13 +125,171 @@ String utf8SubstringGlyphs(const String& s, size_t maxChars) {
   while (idx < s.length() && count < maxChars) {
     uint32_t cp = nextUtf8Codepoint(s, idx);
     if (cp == 0) break;
-    appendDisplayGlyph(out, cp);
+    out += static_cast<char>(displayGlyphFor(cp));
     count++;
   }
   return out;
 }
 
-void wrapUtf8Lines(const String& rawText, size_t maxCharsPerLine, std::vector<String>& outLines) {
+void buildPlainUnits(const String& para, std::vector<StyledGlyph>& units) {
+  units.clear();
+  size_t idx = 0;
+  while (idx < para.length()) {
+    uint32_t cp = nextUtf8Codepoint(para, idx);
+    if (cp == 0) break;
+    units.push_back({displayGlyphFor(cp), 0});
+  }
+}
+
+bool findPair(const std::vector<uint32_t>& cps, size_t from, uint32_t a, uint32_t b) {
+  for (size_t i = from; i + 1 < cps.size(); i++) {
+    if (cps[i] == a && cps[i + 1] == b) return true;
+  }
+  return false;
+}
+
+bool findSingle(const std::vector<uint32_t>& cps, size_t from, uint32_t a) {
+  for (size_t i = from; i < cps.size(); i++) {
+    if (cps[i] == a) return true;
+  }
+  return false;
+}
+
+// Простая разметка для заметок:
+//   **жирный** / __жирный__  — псевдожирный шрифт (сдвиг на 1 px);
+//   `код`                    — акцентный цвет;
+//   "# Заголовок"            — жирный акцентный заголовок (решётки убираются);
+//   "- пункт" / "* пункт"    — маркер списка заменяется на •.
+void buildMarkupUnits(const String& para, std::vector<StyledGlyph>& units) {
+  units.clear();
+  std::vector<uint32_t> cps;
+  cps.reserve(para.length());
+  size_t idx = 0;
+  while (idx < para.length()) {
+    uint32_t cp = nextUtf8Codepoint(para, idx);
+    if (cp == 0) break;
+    cps.push_back(cp);
+  }
+
+  uint8_t baseStyle = 0;
+  size_t first = 0;
+  while (first < cps.size() && (cps[first] == ' ' || cps[first] == '\t')) {
+    first++;
+  }
+
+  size_t hashEnd = first;
+  while (hashEnd < cps.size() && cps[hashEnd] == '#') hashEnd++;
+  size_t hashCount = hashEnd - first;
+  if (hashCount >= 1 && hashCount <= 6 &&
+      (hashEnd == cps.size() || cps[hashEnd] == ' ' || cps[hashEnd] == '\t')) {
+    baseStyle |= STYLE_BOLD | STYLE_ACCENT;
+    while (hashEnd < cps.size() &&
+           (cps[hashEnd] == ' ' || cps[hashEnd] == '\t')) {
+      hashEnd++;
+    }
+    cps.erase(cps.begin(), cps.begin() + static_cast<long>(hashEnd));
+  } else if (first + 1 < cps.size() &&
+             (cps[first] == '-' || cps[first] == '*' || cps[first] == '+') &&
+             (cps[first + 1] == ' ' || cps[first + 1] == '\t')) {
+    cps[first] = 0x2022; // •
+  }
+
+  uint8_t inlineStyle = 0;
+  bool boldOpen = false;
+  bool accentOpen = false;
+  size_t i = 0;
+  while (i < cps.size()) {
+    uint32_t cp = cps[i];
+    bool boldMarker = (cp == '*' || cp == '_') &&
+                      i + 1 < cps.size() && cps[i + 1] == cp;
+    if (boldMarker) {
+      if (boldOpen) {
+        boldOpen = false;
+        inlineStyle &= static_cast<uint8_t>(~STYLE_BOLD);
+        i += 2;
+        continue;
+      }
+      if (findPair(cps, i + 2, cp, cp)) {
+        boldOpen = true;
+        inlineStyle |= STYLE_BOLD;
+        i += 2;
+        continue;
+      }
+    }
+    if (cp == '`') {
+      if (accentOpen) {
+        accentOpen = false;
+        inlineStyle &= static_cast<uint8_t>(~STYLE_ACCENT);
+        i++;
+        continue;
+      }
+      if (findSingle(cps, i + 1, '`')) {
+        accentOpen = true;
+        inlineStyle |= STYLE_ACCENT;
+        i++;
+        continue;
+      }
+    }
+
+    units.push_back({displayGlyphFor(cp),
+                     static_cast<uint8_t>(baseStyle | inlineStyle)});
+    i++;
+  }
+}
+
+String encodeStyledLine(const std::vector<StyledGlyph>& units, size_t begin, size_t end) {
+  String line;
+  line.reserve((end - begin) + 4);
+  uint8_t current = 0;
+  for (size_t i = begin; i < end; i++) {
+    uint8_t target = units[i].style;
+    uint8_t diff = static_cast<uint8_t>(target ^ current);
+    if (diff & STYLE_BOLD) line += static_cast<char>(GLYPH_BOLD_TOGGLE);
+    if (diff & STYLE_ACCENT) line += static_cast<char>(GLYPH_ACCENT_TOGGLE);
+    current = target;
+    line += static_cast<char>(units[i].glyph);
+  }
+  if (current & STYLE_BOLD) line += static_cast<char>(GLYPH_BOLD_TOGGLE);
+  if (current & STYLE_ACCENT) line += static_cast<char>(GLYPH_ACCENT_TOGGLE);
+  return line;
+}
+
+void wrapUnits(const std::vector<StyledGlyph>& units, size_t maxCharsPerLine,
+               std::vector<String>& outLines) {
+  size_t pos = 0;
+  while (pos < units.size()) {
+    while (pos < units.size() && units[pos].glyph == ' ') pos++;
+    if (pos >= units.size()) break;
+
+    size_t rem = units.size() - pos;
+    if (rem <= maxCharsPerLine) {
+      outLines.push_back(encodeStyledLine(units, pos, units.size()));
+      break;
+    }
+
+    size_t endIdx = pos + maxCharsPerLine;
+    size_t spaceIdx = endIdx;
+    bool foundSpace = false;
+    while (spaceIdx > pos) {
+      if (units[spaceIdx].glyph == ' ') {
+        foundSpace = true;
+        break;
+      }
+      spaceIdx--;
+    }
+
+    if (foundSpace && spaceIdx > pos) {
+      outLines.push_back(encodeStyledLine(units, pos, spaceIdx));
+      pos = spaceIdx + 1;
+    } else {
+      outLines.push_back(encodeStyledLine(units, pos, endIdx));
+      pos = endIdx;
+    }
+  }
+}
+
+void wrapUtf8Lines(const String& rawText, size_t maxCharsPerLine,
+                   std::vector<String>& outLines, bool parseMarkup = false) {
   outLines.clear();
   if (maxCharsPerLine == 0) maxCharsPerLine = 1;
 
@@ -112,6 +297,7 @@ void wrapUtf8Lines(const String& rawText, size_t maxCharsPerLine, std::vector<St
   text.replace("\r\n", "\n");
   text.replace('\r', '\n');
 
+  std::vector<StyledGlyph> units;
   int start = 0;
   while (start <= static_cast<int>(text.length())) {
     int nl = text.indexOf('\n', start);
@@ -119,53 +305,12 @@ void wrapUtf8Lines(const String& rawText, size_t maxCharsPerLine, std::vector<St
 
     if (para.length() == 0) {
       outLines.push_back("");
+    } else if (parseMarkup) {
+      buildMarkupUnits(para, units);
+      wrapUnits(units, maxCharsPerLine, outLines);
     } else {
-      std::vector<uint32_t> cps;
-      size_t idx = 0;
-      while (idx < para.length()) {
-        uint32_t cp = nextUtf8Codepoint(para, idx);
-        if (cp == 0) break;
-        cps.push_back(cp);
-      }
-
-      size_t pos = 0;
-      while (pos < cps.size()) {
-        while (pos < cps.size() && cps[pos] == ' ') {
-          pos++;
-        }
-        if (pos >= cps.size()) break;
-
-        size_t rem = cps.size() - pos;
-        if (rem <= maxCharsPerLine) {
-          String line;
-          for (size_t k = pos; k < cps.size(); k++) appendDisplayGlyph(line, cps[k]);
-          outLines.push_back(line);
-          break;
-        }
-
-        size_t endIdx = pos + maxCharsPerLine;
-        size_t spaceIdx = endIdx;
-        bool foundSpace = false;
-        while (spaceIdx > pos) {
-          if (cps[spaceIdx] == ' ') {
-            foundSpace = true;
-            break;
-          }
-          spaceIdx--;
-        }
-
-        if (foundSpace && spaceIdx > pos) {
-          String line;
-          for (size_t k = pos; k < spaceIdx; k++) appendDisplayGlyph(line, cps[k]);
-          outLines.push_back(line);
-          pos = spaceIdx + 1;
-        } else {
-          String line;
-          for (size_t k = pos; k < endIdx; k++) appendDisplayGlyph(line, cps[k]);
-          outLines.push_back(line);
-          pos = endIdx;
-        }
-      }
+      buildPlainUnits(para, units);
+      wrapUnits(units, maxCharsPerLine, outLines);
     }
 
     if (nl < 0) break;
@@ -178,11 +323,53 @@ void applyBodyFont() {
   tft.setTextSize(1);
 }
 
+// Рисует строку глифов, учитывая служебные переключатели стиля.
+// Кастомный шрифт Adafruit GFX не закрашивает фон, поэтому вызывающий код
+// обязан предварительно очистить область экрана (fillScreen/fillRect).
+// Жирный шрифт синтетический: глиф рисуется дважды со сдвигом на 1 px,
+// потому что в Terminus 6x12 отдельного жирного начертания нет.
 void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16_t bg) {
+  (void)bg;
   applyBodyFont();
-  tft.setTextColor(fg, bg);
-  tft.setCursor(x, baselineY);
-  tft.print(glyphs);
+  const size_t n = glyphs.length();
+  size_t i = 0;
+  uint8_t style = 0;
+  while (i < n) {
+    uint8_t b = static_cast<uint8_t>(glyphs[i]);
+    if (b == GLYPH_BOLD_TOGGLE) {
+      style ^= STYLE_BOLD;
+      i++;
+      continue;
+    }
+    if (b == GLYPH_ACCENT_TOGGLE) {
+      style ^= STYLE_ACCENT;
+      i++;
+      continue;
+    }
+
+    char run[48];
+    size_t runLen = 0;
+    while (i < n && runLen < sizeof(run) - 1) {
+      uint8_t c = static_cast<uint8_t>(glyphs[i]);
+      if (c == GLYPH_BOLD_TOGGLE || c == GLYPH_ACCENT_TOGGLE) break;
+      if (c >= 0x03) {
+        run[runLen++] = static_cast<char>(c);
+      }
+      i++;
+    }
+    if (runLen == 0) continue;
+    run[runLen] = '\0';
+
+    uint16_t color = (style & STYLE_ACCENT) ? Theme::kInfo : fg;
+    tft.setTextColor(color);
+    tft.setCursor(x, baselineY);
+    tft.print(run);
+    if (style & STYLE_BOLD) {
+      tft.setCursor(x + 1, baselineY);
+      tft.print(run);
+    }
+    x += static_cast<int>(runLen) * CHAR_W;
+  }
 }
 
 void printUtf8(int x, int baselineY, const String& text, size_t maxChars, uint16_t fg, uint16_t bg) {
@@ -272,9 +459,9 @@ void uiDrawList(size_t selectedIndex, size_t totalCount, const String& selectedT
   drawStorageFooter();
 }
 
-void uiReaderPrepare(const String& title, const String& body) {
+void uiReaderPrepare(const String& title, const String& body, bool parseMarkup) {
   g_readerTitle = title;
-  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), g_readerLines);
+  wrapUtf8Lines(body, static_cast<size_t>(TEXT_COLS), g_readerLines, parseMarkup);
 }
 
 size_t uiReaderMaxOffset() {

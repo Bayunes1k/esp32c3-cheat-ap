@@ -20,7 +20,7 @@ enum class UiNoticeKind : uint8_t {
 void uiInit();
 void uiShowBoot(const char* statusText);
 void uiDrawList(size_t selectedIndex, size_t totalCount, const String& selectedTitle);
-void uiReaderPrepare(const String& title, const String& body);
+void uiReaderPrepare(const String& title, const String& body, bool parseMarkup = true);
 size_t uiReaderMaxOffset();
 void uiDrawReader(size_t scrollOffset);
 void uiDrawApStatus(const char* ssid, const char* pass, const String& ipStr, int clientCount);
