@@ -9,30 +9,56 @@ namespace {
 std::vector<NoteItem> g_notes;
 
 String makeTitleFromFilename(const String& filename) {
+  String title = storageTitleFromFilename(filename);
+  return title.isEmpty() ? filename : title;
+}
+} // namespace
+
+String storageTitleFromFilename(const String& filename) {
   String title = filename;
-  if (title.endsWith(".txt")) {
-    title.remove(title.length() - 4);
-  }
-  if (title.isEmpty()) {
-    return filename;
+  if (title.length() > 4) {
+    String tail = title.substring(title.length() - 4);
+    tail.toLowerCase();
+    if (tail == ".txt") {
+      title.remove(title.length() - 4);
+    }
   }
   return title;
 }
-} // namespace
 
 String storageNormalizeFilename(const String& rawName) {
   String clean = rawName;
   clean.trim();
-  clean.replace("/", "");
-  clean.replace("\\", "");
-  clean.replace("..", "");
   if (clean.isEmpty()) {
     return "";
   }
-  if (!clean.endsWith(".txt")) {
-    clean += ".txt";
+  // Отклоняем пути и управляющие символы вместо тихого искажения имени.
+  if (clean.indexOf('/') >= 0 || clean.indexOf('\\') >= 0 ||
+      clean.indexOf("..") >= 0) {
+    return "";
   }
-  return clean;
+  for (size_t i = 0; i < clean.length(); i++) {
+    uint8_t c = static_cast<uint8_t>(clean[i]);
+    if (c < 0x20 || c == 0x7F) {
+      return "";
+    }
+  }
+  if (clean.length() >= 4) {
+    String tail = clean.substring(clean.length() - 4);
+    tail.toLowerCase();
+    if (tail == ".txt") {
+      clean.remove(clean.length() - 4);
+    }
+  }
+  clean.trim();
+  while (clean.endsWith(".")) {
+    clean.remove(clean.length() - 1);
+  }
+  clean.trim();
+  if (clean.isEmpty() || clean.length() > MAX_NOTE_NAME_BYTES) {
+    return "";
+  }
+  return clean + ".txt";
 }
 
 bool storageInit() {

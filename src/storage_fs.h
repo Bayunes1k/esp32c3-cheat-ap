@@ -37,6 +37,7 @@ size_t storageNoteCount();
 const NoteItem* storageGetNoteMeta(size_t index);
 
 String storageNormalizeFilename(const String& rawName);
+String storageTitleFromFilename(const String& filename);
 ReadNoteResult storageReadNote(const String& filename, String& outContent);
 WriteNoteResult storageWriteNote(const String& filename, const String& content,
                                  NoteWriteProgress progress = nullptr, void* ctx = nullptr);

@@ -40,6 +40,9 @@ static constexpr uint32_t BTN_COMBO_HOLD_MS        = 600;  // Удержание
 static constexpr const char* NOTES_DIR      = "/notes";
 static constexpr size_t MAX_NOTE_BYTES      = 16384;
 static constexpr size_t MAX_NOTES_COUNT     = 64;
+// Предел CONFIG_LITTLEFS_OBJ_NAME_LEN = 64 байта вместе с NUL:
+// 59 байт названия + ".txt" (4 байта) = 63 байта.
+static constexpr size_t MAX_NOTE_NAME_BYTES = 59;
 
 // --- Режим точки доступа (Wi-Fi AP) ---
 static constexpr const char* AP_SSID     = "cheatsheet32";

@@ -21,6 +21,9 @@ bool g_saveOverlayActive = false;
 uint32_t g_saveOverlayHideAtMs = 0;
 String g_saveDisplayName;
 
+// Сколько миллисекунд держать на TFT экран результата SAVED / SAVE ERROR.
+static constexpr uint32_t SAVE_RESULT_HOLD_MS = 2500;
+
 String escapeJson(const String& in) {
   String out;
   out.reserve(in.length() + 16);
@@ -116,17 +119,18 @@ void handleApiSave() {
     return;
   }
 
-  g_saveDisplayName = fixedName;
+  g_saveDisplayName = storageTitleFromFilename(fixedName);
   uiDrawSaveProgress(g_saveDisplayName, 0);
   WriteNoteResult result = storageWriteNote(fixedName, content, handleSaveProgress, nullptr);
   bool ok = (result == WriteNoteResult::OK);
 
   g_saveOverlayActive = true;
-  g_saveOverlayHideAtMs = millis() + 1000;
+  g_saveOverlayHideAtMs = millis() + SAVE_RESULT_HOLD_MS;
   uiDrawSaveResult(ok, g_saveDisplayName, writeErrorDetail(result));
 
   if (ok) {
-    String resp = "{\"ok\":true,\"filename\":\"" + escapeJson(fixedName) + "\"}";
+    String resp = "{\"ok\":true,\"filename\":\"" + escapeJson(fixedName) +
+                  "\",\"title\":\"" + escapeJson(g_saveDisplayName) + "\"}";
     g_server.send(200, "application/json; charset=utf-8", resp);
   } else if (result == WriteNoteResult::TOO_LARGE) {
     g_server.send(413, "application/json; charset=utf-8",
