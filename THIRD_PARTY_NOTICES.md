@@ -4,7 +4,7 @@
 
 ## Terminus Font
 
-- **Компонент:** растровый шрифт Terminus 4.49.1 (`ter-u12n.bdf`), на основе которого сгенерирован `src/font_cyrillic.h` (12 px, кириллица и базовый ASCII).
+- **Компонент:** растровый шрифт Terminus 4.49.1 (`ter-u12n.bdf`), на основе которого сгенерирован `src/font_cyrillic.h` (12 px: кириллица, базовый ASCII и дополнительные символы). Жирное начертание в прошивке синтетическое (двойная отрисовка со сдвигом на 1 px), отдельный шрифт `ter-u12b.bdf` не используется.
 - **Автор:** Dimitar Toshkov Zhekov.
 - **Лицензия:** SIL Open Font License, Version 1.1 (OFL-1.1).
 - Полный текст лицензии: `licenses/OFL-1.1.txt`.
@@ -20,6 +20,12 @@
 - **Компонент:** `adafruit/Adafruit ST7735 and ST7789 Library` (подключается через PlatformIO, в репозитории не хранится).
 - **Автор:** Adafruit Industries (Limor Fried / Ladyada).
 - **Лицензия:** MIT (указана в заголовках исходных файлов библиотеки).
+
+## Adafruit BusIO
+
+- **Компонент:** `adafruit/Adafruit BusIO` (транзитивная зависимость Adafruit GFX Library, в репозитории не хранится).
+- **Автор:** Adafruit Industries.
+- **Лицензия:** MIT (см. `LICENSE` в составе библиотеки).
 
 ## ESP32 Arduino Core / ESP-IDF
 
