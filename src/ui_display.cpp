@@ -393,12 +393,16 @@ void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16
     run[runLen] = '\0';
 
     applyBodyFont();
-    tft.setTextColor(color);
-    tft.setCursor(x, baselineY);
-    tft.print(run);
-    if (style & STYLE_BOLD) {
-      tft.setCursor(x + 1, baselineY);
-      tft.print(run);
+    // Рисуем через drawChar, а не tft.print: часть служебных кодов шрифта
+    // (например, 0x0A для µ и 0x0D для ¼) совпадает с '\n' и '\r', которые
+    // Adafruit_GFX::write() воспринимает как перевод строки/возврат каретки.
+    for (size_t j = 0; j < runLen; j++) {
+      uint8_t c = static_cast<uint8_t>(run[j]);
+      int glyphX = x + static_cast<int>(j) * CHAR_W;
+      tft.drawChar(glyphX, baselineY, c, color, bg, 1);
+      if (style & STYLE_BOLD) {
+        tft.drawChar(glyphX + 1, baselineY, c, color, bg, 1);
+      }
     }
     x += static_cast<int>(runLen) * CHAR_W;
   }
