@@ -8,8 +8,9 @@
         --out src/font_cyrillic.h
 
 Скрипт берёт из Terminus 12px (6x12) базовый ASCII, русские буквы и
-дополнительные символы (псевдографика, стрелки, математика, маркеры).
-Точный список дополнительных символов задан в EXTRA_CODEPOINTS.
+дополнительные символы (псевдографика, стрелки, математика, индексы,
+греческий алфавит, маркеры). Символы, которых нет в Terminus (∑, ∏),
+заданы в CUSTOM_GLYPHS.
 """
 
 from __future__ import annotations
@@ -22,10 +23,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BDF = Path("ter-u12n.bdf")
 DEFAULT_OUT = ROOT / "src" / "font_cyrillic.h"
 
-# Дополнительные символы (Unicode). Коды глифов в прошивке:
-#   0x03..0x1F и 0xC1..0xFD (всего 92 слота; 0x01/0x02 заняты переключателями
-#   стиля). Список сортируется по коду, поэтому таблица поиска упорядочена.
-EXTRA_CODEPOINTS = [
+# Базовые дополнительные символы: коды 0x03..0x1F и 0xC1..0xFD
+# (0x01/0x02 заняты переключателями стиля).
+BASE_EXTRA_CODEPOINTS = [
     # Типографика и пунктуация
     0x00A9,  # ©
     0x00AB,  # «
@@ -125,8 +125,156 @@ EXTRA_CODEPOINTS = [
     0x2570,  # ╰
 ]
 
-# Слоты под дополнительные символы (0x01/0x02 — служебные переключатели).
-EXTRA_CODES = list(range(0x03, 0x20)) + list(range(0xC1, 0xFE))
+# Расширенные символы: выводятся двухбайтовой последовательностью
+# 0xFE <индекс> из второго шрифта FontCyrillicExt.
+EXT_EXTRA_CODEPOINTS = [
+    # Верхние индексы (степени); ² и ³ уже есть в базовом наборе
+    0x00B9,  # ¹
+    0x2070,  # ⁰
+    0x2071,  # ⁱ
+    0x2074,  # ⁴
+    0x2075,  # ⁵
+    0x2076,  # ⁶
+    0x2077,  # ⁷
+    0x2078,  # ⁸
+    0x2079,  # ⁹
+    0x207A,  # ⁺
+    0x207B,  # ⁻
+    0x207C,  # ⁼
+    0x207D,  # ⁽
+    0x207E,  # ⁾
+    0x207F,  # ⁿ
+    # Нижние индексы
+    0x2080,  # ₀
+    0x2081,  # ₁
+    0x2082,  # ₂
+    0x2083,  # ₃
+    0x2084,  # ₄
+    0x2085,  # ₅
+    0x2086,  # ₆
+    0x2087,  # ₇
+    0x2088,  # ₈
+    0x2089,  # ₉
+    0x208A,  # ₊
+    0x208B,  # ₋
+    0x208C,  # ₌
+    0x208D,  # ₍
+    0x208E,  # ₎
+    0x2090,  # ₐ
+    0x2091,  # ₑ
+    0x2092,  # ₒ
+    0x2093,  # ₓ
+    0x2094,  # ₔ
+    0x2095,  # ₕ
+    0x2096,  # ₖ
+    0x2097,  # ₗ
+    0x2098,  # ₘ
+    0x209A,  # ₚ
+    # Греческий алфавит (Δ, Ω, π уже есть в базовом наборе)
+    0x0391,  # Α
+    0x0392,  # Β
+    0x0393,  # Γ
+    0x0395,  # Ε
+    0x0396,  # Ζ
+    0x0397,  # Η
+    0x0398,  # Θ
+    0x0399,  # Ι
+    0x039A,  # Κ
+    0x039B,  # Λ
+    0x039C,  # Μ
+    0x039D,  # Ν
+    0x039E,  # Ξ
+    0x039F,  # Ο
+    0x03A0,  # Π
+    0x03A1,  # Ρ
+    0x03A3,  # Σ
+    0x03A4,  # Τ
+    0x03A5,  # Υ
+    0x03A6,  # Φ
+    0x03A7,  # Χ
+    0x03A8,  # Ψ
+    0x03B1,  # α
+    0x03B2,  # β
+    0x03B3,  # γ
+    0x03B4,  # δ
+    0x03B5,  # ε
+    0x03B6,  # ζ
+    0x03B7,  # η
+    0x03B8,  # θ
+    0x03B9,  # ι
+    0x03BA,  # κ
+    0x03BB,  # λ
+    0x03BC,  # μ
+    0x03BD,  # ν
+    0x03BE,  # ξ
+    0x03BF,  # ο
+    0x03C1,  # ρ
+    0x03C2,  # ς
+    0x03C3,  # σ
+    0x03C4,  # τ
+    0x03C5,  # υ
+    0x03C6,  # φ
+    0x03C7,  # χ
+    0x03C8,  # ψ
+    0x03C9,  # ω
+    0x03D1,  # ϑ
+    0x03D5,  # ϕ
+    0x03F0,  # ϰ
+    0x03F1,  # ϱ
+    0x03F5,  # ϵ
+    # Дополнительная математика, логика и стрелки
+    0x2195,  # ↕
+    0x21D1,  # ⇑
+    0x21D3,  # ⇓
+    0x2200,  # ∀
+    0x2203,  # ∃
+    0x2205,  # ∅
+    0x2207,  # ∇
+    0x2209,  # ∉
+    0x2213,  # ∓
+    0x2214,  # ∔
+    0x2227,  # ∧
+    0x2228,  # ∨
+    0x2286,  # ⊆
+    0x2287,  # ⊇
+    0x220F,  # ∏ (нет в Terminus, рисуется вручную)
+    0x2211,  # ∑ (нет в Terminus, рисуется вручную)
+]
+
+# Глифы, отсутствующие в Terminus: 12 строк по 6 пикселей.
+CUSTOM_GLYPHS: dict[int, list[str]] = {
+    0x220F: [  # ∏
+        "......",
+        "######",
+        "#....#",
+        "#....#",
+        "#....#",
+        "#....#",
+        "#....#",
+        "#....#",
+        "#....#",
+        "#....#",
+        "#....#",
+        "......",
+    ],
+    0x2211: [  # ∑
+        "......",
+        "######",
+        ".#....",
+        "..#...",
+        "...#..",
+        "...#..",
+        "...#..",
+        "...#..",
+        "..#...",
+        ".#....",
+        "######",
+        "......",
+    ],
+}
+
+# Слоты под базовые дополнительные символы (0x01/0x02 — переключатели стиля).
+BASE_EXTRA_CODES = list(range(0x03, 0x20)) + list(range(0xC1, 0xFE))
 
 GLYPH_WIDTH = 6
 GLYPH_HEIGHT = 12
@@ -173,6 +321,23 @@ def parse_bdf(path: Path) -> dict[int, tuple[int, int, list[int]]]:
     return glyphs
 
 
+def art_to_rows(art: list[str]) -> list[int]:
+    if len(art) != GLYPH_HEIGHT:
+        raise ValueError(f"ожидалось {GLYPH_HEIGHT} строк, получено {len(art)}")
+    rows: list[int] = []
+    for line in art:
+        if len(line) != GLYPH_WIDTH:
+            raise ValueError(f"строка должна быть шириной {GLYPH_WIDTH}: {line!r}")
+        row = 0
+        for col, ch in enumerate(line):
+            if ch == "#":
+                row |= 1 << (7 - col)
+            elif ch != ".":
+                raise ValueError(f"недопустимый символ в глифе: {ch!r}")
+        rows.append(row)
+    return rows
+
+
 def is_box_drawing(cp: int) -> bool:
     return 0x2500 <= cp <= 0x257F
 
@@ -206,14 +371,15 @@ def pack_glyph(rows: list[int], width: int = GLYPH_WIDTH) -> bytes:
     return bytes(out)
 
 
-def build_code_map() -> dict[int, int]:
-    """Соответствие код глифа -> Unicode codepoint."""
-    symbols = sorted(set(EXTRA_CODEPOINTS))
-    if len(symbols) != len(EXTRA_CODEPOINTS):
-        raise ValueError("в EXTRA_CODEPOINTS есть дубликаты")
-    if len(symbols) > len(EXTRA_CODES):
+def build_base_code_map() -> dict[int, int]:
+    """Соответствие код базового глифа -> Unicode codepoint."""
+    symbols = sorted(set(BASE_EXTRA_CODEPOINTS))
+    if len(symbols) != len(BASE_EXTRA_CODEPOINTS):
+        raise ValueError("в BASE_EXTRA_CODEPOINTS есть дубликаты")
+    if len(symbols) != len(BASE_EXTRA_CODES):
         raise ValueError(
-            f"слишком много дополнительных символов: {len(symbols)} > {len(EXTRA_CODES)}"
+            f"базовых символов должно быть {len(BASE_EXTRA_CODES)}, "
+            f"получено {len(symbols)}"
         )
 
     code_map: dict[int, int] = {}
@@ -224,9 +390,22 @@ def build_code_map() -> dict[int, int]:
         code_map[0x80 + i] = 0x0410 + i
         code_map[0xA0 + i] = 0x0430 + i
     code_map[0xC0] = 0x0451
-    for code, cp in zip(EXTRA_CODES, symbols):
+    for code, cp in zip(BASE_EXTRA_CODES, symbols):
         code_map[code] = cp
     return code_map
+
+
+def glyph_rows_for(cp: int, bdf: dict[int, tuple[int, int, list[int]]]) -> list[int]:
+    if cp in CUSTOM_GLYPHS:
+        return art_to_rows(CUSTOM_GLYPHS[cp])
+    if cp not in bdf:
+        raise ValueError(f"в BDF нет символа U+{cp:04X}")
+    dwidth, bbx_width, rows = bdf[cp]
+    if dwidth != GLYPH_WIDTH or bbx_width != GLYPH_WIDTH:
+        raise ValueError(
+            f"U+{cp:04X}: неожиданные метрики dwidth={dwidth}, bbx={bbx_width}"
+        )
+    return rows
 
 
 def format_char(cp: int) -> str:
@@ -235,79 +414,111 @@ def format_char(cp: int) -> str:
     return f"U+{cp:04X} ({chr(cp)})"
 
 
+def emit_bitmaps(name: str, bitmaps: bytes) -> str:
+    out = f"static const uint8_t {name}[] PROGMEM = {{\n"
+    for i in range(0, len(bitmaps), 12):
+        chunk = bitmaps[i:i + 12]
+        out += "  " + ", ".join(f"0x{b:02X}" for b in chunk) + ",\n"
+    out += "};\n\n"
+    return out
+
+
+def emit_glyphs(name: str, lines: list[str]) -> str:
+    out = f"static const GFXglyph {name}[] PROGMEM = {{\n"
+    out += "\n".join(lines)
+    out += "\n};\n\n"
+    return out
+
+
 def generate(bdf: Path) -> str:
-    glyphs = parse_bdf(bdf)
-    code_map = build_code_map()
-    missing = sorted(cp for cp in code_map.values() if cp not in glyphs)
-    if missing:
-        raise ValueError(
-            "в BDF нет символов: " + ", ".join(f"U+{cp:04X}" for cp in missing)
-        )
+    bdf_glyphs = parse_bdf(bdf)
+    base_code_map = build_base_code_map()
 
-    used_codes = sorted(code_map)
-    if used_codes != list(range(FIRST_CODE, LAST_CODE + 1)):
-        raise ValueError("коды глифов должны непрерывно покрывать 0x03..0xFD")
-
-    bitmaps = bytearray()
-    glyph_lines: list[str] = []
-    for code in used_codes:
-        cp = code_map[code]
-        dwidth, bbx_width, rows = glyphs[cp]
-        if dwidth != GLYPH_WIDTH or bbx_width != GLYPH_WIDTH:
-            raise ValueError(
-                f"U+{cp:04X}: неожиданные метрики dwidth={dwidth}, bbx={bbx_width}"
-            )
+    base_bitmaps = bytearray()
+    base_glyph_lines: list[str] = []
+    for code in sorted(base_code_map):
+        cp = base_code_map[code]
+        rows = glyph_rows_for(cp, bdf_glyphs)
         width = GLYPH_WIDTH
         packed_rows = rows
         if is_box_drawing(cp):
             width = ADVANCE
             packed_rows = [extend_box_row(row) for row in rows]
         packed = pack_glyph(packed_rows, width)
-        offset = len(bitmaps)
-        bitmaps.extend(packed)
-        glyph_lines.append(
+        offset = len(base_bitmaps)
+        base_bitmaps.extend(packed)
+        base_glyph_lines.append(
             f"  {{ {offset}, {width}, {GLYPH_HEIGHT}, {ADVANCE}, 0, {Y_OFFSET} }}, "
             f"// 0x{code:02X} {format_char(cp)}"
         )
 
-    symbols = sorted(set(EXTRA_CODEPOINTS))
-    symbol_lines = []
-    for code, cp in zip(EXTRA_CODES, symbols):
-        symbol_lines.append(f"  {{ 0x{cp:04X}, 0x{code:02X} }}, // {format_char(cp)}")
+    ext_symbols = sorted(set(EXT_EXTRA_CODEPOINTS))
+    if len(ext_symbols) != len(EXT_EXTRA_CODEPOINTS):
+        raise ValueError("в EXT_EXTRA_CODEPOINTS есть дубликаты")
+    overlap = sorted(set(ext_symbols) & set(base_code_map.values()))
+    if overlap:
+        raise ValueError(
+            "символы есть и в базовом, и в расширенном наборе: "
+            + ", ".join(f"U+{cp:04X}" for cp in overlap)
+        )
+    if len(ext_symbols) > 256:
+        raise ValueError(f"слишком много расширенных символов: {len(ext_symbols)} > 256")
 
-    header = f"""\
-// Generated from Terminus Font 4.49.1 (ter-u12n.bdf) by tools/generate_fonts.py.
-// Copyright (C) 2020 Dimitar Toshkov Zhekov.
+    ext_bitmaps = bytearray()
+    ext_glyph_lines: list[str] = []
+    symbol_lines: list[str] = []
+    for code, cp in sorted(base_code_map.items()):
+        if cp >= 0x20 and cp not in BASE_EXTRA_CODEPOINTS and cp not in (0x0401, 0x0451):
+            continue
+        if cp in BASE_EXTRA_CODEPOINTS:
+            symbol_lines.append(
+                f"  {{ 0x{cp:04X}, 0x{code:02X} }}, // {format_char(cp)}"
+            )
+    for index, cp in enumerate(ext_symbols):
+        rows = glyph_rows_for(cp, bdf_glyphs)
+        packed = pack_glyph(rows, GLYPH_WIDTH)
+        offset = len(ext_bitmaps)
+        ext_bitmaps.extend(packed)
+        ext_glyph_lines.append(
+            f"  {{ {offset}, {GLYPH_WIDTH}, {GLYPH_HEIGHT}, {ADVANCE}, 0, {Y_OFFSET} }}, "
+            f"// 0x{index:02X} {format_char(cp)}"
+        )
+        symbol_lines.append(
+            f"  {{ 0x{cp:04X}, 0x{0x100 | index:04X} }}, // {format_char(cp)}"
+        )
+
+    symbol_lines.sort(key=lambda line: int(line.split("0x")[1].split(",")[0], 16))
+
+    header = """\
+// Generated from Terminus Font 4.49.1 (ter-u12n.bdf) and custom glyphs by
+// tools/generate_fonts.py.
+// Copyright (C) 2020 Dimitar Toshkov Zhekov (Terminus Font).
+// Custom glyphs: Copyright (C) 2026 Bayunes1k.
 // The font data is licensed under the SIL Open Font License 1.1; see licenses/OFL-1.1.txt.
 // SPDX-License-Identifier: OFL-1.1
 #pragma once
 #include <stdint.h>
 #include <Adafruit_GFX.h>
 
-// Кодировка глифов в строках дисплея (один байт — один символ):
-//   0x01, 0x02 — служебные переключатели стиля (жирный / акцент), не глифы;
-//   0x03..0x1F, 0xC1..0xFD — дополнительные символы (см. FontCyrillicSymbols);
-//   0x20..0x7E — ASCII;
-//   0x7F — Ё; 0x80..0xBF — А..Я и а..я; 0xC0 — ё.
+// Кодировка глифов в строках дисплея:
+//   0x01, 0x02 — переключатели стиля (жирный / цвет кода), не глифы;
+//   0x03..0x1F, 0xC1..0xFD — базовые дополнительные символы (FontCyrillic);
+//   0x20..0x7E — ASCII; 0x7F — Ё; 0x80..0xBF — А..Я и а..я; 0xC0 — ё;
+//   0xFE <индекс> — расширенный символ из FontCyrillicExt (два байта).
 // Шрифт моноширинный: шаг курсора 7 px, высота 12 px; обычные глифы 6 px,
 // а псевдографика — 7 px (без разрыва горизонтальных линий).
 
-static const uint8_t FontCyrillicBitmaps[] PROGMEM = {{
 """
-
-    # 12 байт в строке, как в исходном файле.
-    for i in range(0, len(bitmaps), 12):
-        chunk = bitmaps[i:i + 12]
-        header += "  " + ", ".join(f"0x{b:02X}" for b in chunk) + ",\n"
-    header += "};\n\n"
-    header += "static const GFXglyph FontCyrillicGlyphs[] PROGMEM = {\n"
-    header += "\n".join(glyph_lines)
-    header += "\n};\n\n"
+    header += emit_bitmaps("FontCyrillicBitmaps", bytes(base_bitmaps))
+    header += emit_glyphs("FontCyrillicGlyphs", base_glyph_lines)
+    header += emit_bitmaps("FontCyrillicExtBitmaps", bytes(ext_bitmaps))
+    header += emit_glyphs("FontCyrillicExtGlyphs", ext_glyph_lines)
     header += (
         "// Таблица соответствия Unicode -> код глифа; отсортирована по codepoint.\n"
+        "// Значения 0x0100..0x01FF адресуют глифы FontCyrillicExt.\n"
         "struct FontSymbol {\n"
         "  uint16_t codepoint;\n"
-        "  uint8_t glyph;\n"
+        "  uint16_t glyph;\n"
         "};\n\n"
         "static const FontSymbol FontCyrillicSymbols[] PROGMEM = {\n"
     )
@@ -318,6 +529,12 @@ static const GFXfont FontCyrillic PROGMEM = {{
   (uint8_t *)FontCyrillicBitmaps,
   (GFXglyph *)FontCyrillicGlyphs,
   0x{FIRST_CODE:02X}, 0x{LAST_CODE:02X}, {Y_ADVANCE}
+}};
+
+static const GFXfont FontCyrillicExt PROGMEM = {{
+  (uint8_t *)FontCyrillicExtBitmaps,
+  (GFXglyph *)FontCyrillicExtGlyphs,
+  0x00, 0x{len(ext_symbols) - 1:02X}, {Y_ADVANCE}
 }};
 """
     return header

@@ -24,13 +24,16 @@ std::vector<String> g_readerLines;
 // Служебные байты в строках дисплея: переключают стиль следующего текста.
 // Сами по себе глифами не являются, поэтому в шрифте их нет.
 static constexpr uint8_t GLYPH_BOLD_TOGGLE = 0x01;
-static constexpr uint8_t GLYPH_ACCENT_TOGGLE = 0x02;
+static constexpr uint8_t GLYPH_CODE_TOGGLE = 0x02;
 
 static constexpr uint8_t STYLE_BOLD = 0x01;
-static constexpr uint8_t STYLE_ACCENT = 0x02;
+static constexpr uint8_t STYLE_CODE = 0x02;
+
+// Префикс двухбайтового кода расширенного глифа: 0xFE <индекс в FontCyrillicExt>.
+static constexpr uint8_t GLYPH_EXT_PREFIX = 0xFE;
 
 struct StyledGlyph {
-  uint8_t glyph;
+  uint16_t glyph;
   uint8_t style;
 };
 
@@ -84,7 +87,7 @@ uint32_t nextUtf8Codepoint(const String& s, size_t& idx) {
   return '?';
 }
 
-uint8_t findSymbolGlyph(uint32_t cp) {
+uint16_t findSymbolGlyph(uint32_t cp) {
   size_t lo = 0;
   size_t hi = sizeof(FontCyrillicSymbols) / sizeof(FontCyrillicSymbols[0]);
   while (lo < hi) {
@@ -100,22 +103,33 @@ uint8_t findSymbolGlyph(uint32_t cp) {
   return 0;
 }
 
-uint8_t displayGlyphFor(uint32_t cp) {
+uint16_t displayGlyphFor(uint32_t cp) {
   if (cp == '\t' || cp == 0x00A0) { // табуляция и неразрывный пробел
     return ' ';
   } else if (cp >= 0x20 && cp <= 0x7E) {
-    return static_cast<uint8_t>(cp);
+    return static_cast<uint16_t>(cp);
   } else if (cp == 0x0401) { // Ё -> 127
     return 127;
   } else if (cp >= 0x0410 && cp <= 0x042F) { // А..Я -> 128..159
-    return static_cast<uint8_t>(128 + (cp - 0x0410));
+    return static_cast<uint16_t>(128 + (cp - 0x0410));
   } else if (cp >= 0x0430 && cp <= 0x044F) { // а..я -> 160..191
-    return static_cast<uint8_t>(160 + (cp - 0x0430));
+    return static_cast<uint16_t>(160 + (cp - 0x0430));
   } else if (cp == 0x0451) { // ё -> 192
     return 192;
   }
-  uint8_t symbol = findSymbolGlyph(cp);
-  return symbol ? symbol : static_cast<uint8_t>('?');
+  uint16_t symbol = findSymbolGlyph(cp);
+  return symbol ? symbol : static_cast<uint16_t>('?');
+}
+
+// Добавляет код глифа в строку дисплея: базовые коды занимают один байт,
+// расширенные (0x0100..0x01FF) — два байта: 0xFE и индекс.
+void appendGlyph(String& out, uint16_t glyph) {
+  if (glyph >= 0x100) {
+    out += static_cast<char>(GLYPH_EXT_PREFIX);
+    out += static_cast<char>(glyph & 0xFF);
+  } else {
+    out += static_cast<char>(glyph);
+  }
 }
 
 String utf8SubstringGlyphs(const String& s, size_t maxChars) {
@@ -125,7 +139,7 @@ String utf8SubstringGlyphs(const String& s, size_t maxChars) {
   while (idx < s.length() && count < maxChars) {
     uint32_t cp = nextUtf8Codepoint(s, idx);
     if (cp == 0) break;
-    out += static_cast<char>(displayGlyphFor(cp));
+    appendGlyph(out, displayGlyphFor(cp));
     count++;
   }
   return out;
@@ -156,9 +170,9 @@ bool findSingle(const std::vector<uint32_t>& cps, size_t from, uint32_t a) {
 }
 
 // Простая разметка для заметок:
-//   **жирный** / __жирный__  — псевдожирный шрифт (сдвиг на 1 px);
-//   `код`                    — акцентный цвет;
-//   "# Заголовок"            — жирный акцентный заголовок (решётки убираются);
+//   **жирный** / __жирный__  — псевдожирный шрифт (сдвиг на 1 px), цвет как у текста;
+//   `код`                    — цвет Theme::kCode;
+//   "# Заголовок"            — жирный заголовок цвета текста (решётки убираются);
 //   "- пункт" / "* пункт"    — маркер списка заменяется на •.
 void buildMarkupUnits(const String& para, std::vector<StyledGlyph>& units) {
   units.clear();
@@ -182,7 +196,7 @@ void buildMarkupUnits(const String& para, std::vector<StyledGlyph>& units) {
   size_t hashCount = hashEnd - first;
   if (hashCount >= 1 && hashCount <= 6 &&
       (hashEnd == cps.size() || cps[hashEnd] == ' ' || cps[hashEnd] == '\t')) {
-    baseStyle |= STYLE_BOLD | STYLE_ACCENT;
+    baseStyle |= STYLE_BOLD;
     while (hashEnd < cps.size() &&
            (cps[hashEnd] == ' ' || cps[hashEnd] == '\t')) {
       hashEnd++;
@@ -196,7 +210,7 @@ void buildMarkupUnits(const String& para, std::vector<StyledGlyph>& units) {
 
   uint8_t inlineStyle = 0;
   bool boldOpen = false;
-  bool accentOpen = false;
+  bool codeOpen = false;
   size_t i = 0;
   while (i < cps.size()) {
     uint32_t cp = cps[i];
@@ -217,15 +231,15 @@ void buildMarkupUnits(const String& para, std::vector<StyledGlyph>& units) {
       }
     }
     if (cp == '`') {
-      if (accentOpen) {
-        accentOpen = false;
-        inlineStyle &= static_cast<uint8_t>(~STYLE_ACCENT);
+      if (codeOpen) {
+        codeOpen = false;
+        inlineStyle &= static_cast<uint8_t>(~STYLE_CODE);
         i++;
         continue;
       }
       if (findSingle(cps, i + 1, '`')) {
-        accentOpen = true;
-        inlineStyle |= STYLE_ACCENT;
+        codeOpen = true;
+        inlineStyle |= STYLE_CODE;
         i++;
         continue;
       }
@@ -239,18 +253,18 @@ void buildMarkupUnits(const String& para, std::vector<StyledGlyph>& units) {
 
 String encodeStyledLine(const std::vector<StyledGlyph>& units, size_t begin, size_t end) {
   String line;
-  line.reserve((end - begin) + 4);
+  line.reserve((end - begin) * 2 + 4);
   uint8_t current = 0;
   for (size_t i = begin; i < end; i++) {
     uint8_t target = units[i].style;
     uint8_t diff = static_cast<uint8_t>(target ^ current);
     if (diff & STYLE_BOLD) line += static_cast<char>(GLYPH_BOLD_TOGGLE);
-    if (diff & STYLE_ACCENT) line += static_cast<char>(GLYPH_ACCENT_TOGGLE);
+    if (diff & STYLE_CODE) line += static_cast<char>(GLYPH_CODE_TOGGLE);
     current = target;
-    line += static_cast<char>(units[i].glyph);
+    appendGlyph(line, units[i].glyph);
   }
   if (current & STYLE_BOLD) line += static_cast<char>(GLYPH_BOLD_TOGGLE);
-  if (current & STYLE_ACCENT) line += static_cast<char>(GLYPH_ACCENT_TOGGLE);
+  if (current & STYLE_CODE) line += static_cast<char>(GLYPH_CODE_TOGGLE);
   return line;
 }
 
@@ -329,7 +343,6 @@ void applyBodyFont() {
 // Жирный шрифт синтетический: глиф рисуется дважды со сдвигом на 1 px,
 // потому что в Terminus 6x12 отдельного жирного начертания нет.
 void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16_t bg) {
-  (void)bg;
   applyBodyFont();
   const size_t n = glyphs.length();
   size_t i = 0;
@@ -341,9 +354,25 @@ void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16
       i++;
       continue;
     }
-    if (b == GLYPH_ACCENT_TOGGLE) {
-      style ^= STYLE_ACCENT;
+    if (b == GLYPH_CODE_TOGGLE) {
+      style ^= STYLE_CODE;
       i++;
+      continue;
+    }
+
+    const uint16_t color = (style & STYLE_CODE) ? Theme::kCode : fg;
+
+    if (b == GLYPH_EXT_PREFIX) {
+      if (i + 1 >= n) break;
+      uint8_t index = static_cast<uint8_t>(glyphs[i + 1]);
+      i += 2;
+      tft.setFont(&FontCyrillicExt);
+      tft.drawChar(x, baselineY, index, color, bg, 1);
+      if (style & STYLE_BOLD) {
+        tft.drawChar(x + 1, baselineY, index, color, bg, 1);
+      }
+      applyBodyFont();
+      x += CHAR_W;
       continue;
     }
 
@@ -351,7 +380,10 @@ void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16
     size_t runLen = 0;
     while (i < n && runLen < sizeof(run) - 1) {
       uint8_t c = static_cast<uint8_t>(glyphs[i]);
-      if (c == GLYPH_BOLD_TOGGLE || c == GLYPH_ACCENT_TOGGLE) break;
+      if (c == GLYPH_BOLD_TOGGLE || c == GLYPH_CODE_TOGGLE ||
+          c == GLYPH_EXT_PREFIX) {
+        break;
+      }
       if (c >= 0x03) {
         run[runLen++] = static_cast<char>(c);
       }
@@ -360,7 +392,7 @@ void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16
     if (runLen == 0) continue;
     run[runLen] = '\0';
 
-    uint16_t color = (style & STYLE_ACCENT) ? Theme::kInfo : fg;
+    applyBodyFont();
     tft.setTextColor(color);
     tft.setCursor(x, baselineY);
     tft.print(run);
