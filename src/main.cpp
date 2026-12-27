@@ -44,6 +44,8 @@ void savePanicState() {
   g_prefs.end();
 }
 
+// Reversible visual masking to quickly hide screen content.
+// This is not cryptographic encryption: it is only a "panic" screen.
 // Обратимая визуальная маскировка для быстрого сокрытия содержимого на экране.
 // Это не криптографическое шифрование: служит только для «паники».
 String obfuscateText(const String& input, bool enabled) {
@@ -101,6 +103,7 @@ void redrawCurrent() {
 void prepareReaderDisplay() {
   String title = obfuscateText(g_currentTitle, g_panicEncrypted);
   String body = obfuscateText(g_currentBody, g_panicEncrypted);
+  // In panic mode show the noise as is, without markup parsing.
   // В режиме паники показываем шум как есть, без разбора разметки.
   uiReaderPrepare(title, body, !g_panicEncrypted);
 }
@@ -152,6 +155,7 @@ void setPanicEnabled(bool enabled) {
   g_panicEncrypted = enabled;
   savePanicState();
 
+  // The reader cache changes (masking/unmasking), so rebuild it.
   // Текст в кэше чтения меняется (маскировка/расшифровка) — готовим его заново.
   if (g_mode == UiMode::READ) {
     prepareReaderDisplay();

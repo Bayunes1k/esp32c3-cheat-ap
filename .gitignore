@@ -1,4 +1,5 @@
 # PlatformIO build and local tooling artefacts
+# Сборка PlatformIO и локальные артефакты инструментов
 .pio/
 .cache/
 .vscode/
@@ -6,6 +7,7 @@ compile_commands.json
 .clangd
 
 # Editor / OS junk
+# Мусор редакторов и ОС
 *.swp
 *.swo
 *~

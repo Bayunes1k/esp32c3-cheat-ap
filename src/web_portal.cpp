@@ -21,6 +21,7 @@ bool g_saveOverlayActive = false;
 uint32_t g_saveOverlayHideAtMs = 0;
 String g_saveDisplayName;
 
+// How many milliseconds to keep the SAVED / SAVE ERROR result screen on TFT.
 // Сколько миллисекунд держать на TFT экран результата SAVED / SAVE ERROR.
 static constexpr uint32_t SAVE_RESULT_HOLD_MS = 2500;
 
@@ -170,6 +171,7 @@ void drawStatusNow(bool force) {
   uiDrawApStatus(AP_SSID, AP_PASS, ipStr, clients);
 }
 
+// Register routes once: WebServer::stop() does not remove handlers.
 // Регистрируем маршруты один раз: WebServer::stop() не удаляет обработчики.
 void ensureRoutesRegistered() {
   if (g_routesRegistered) return;

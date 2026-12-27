@@ -9,18 +9,24 @@
 #include <Adafruit_ST7735.h>
 #include <vector>
 
+// Custom bitmap font with Cyrillic (generated from Terminus, OFL-1.1)
 // Кастомный растровый шрифт с кириллицей (сгенерирован из Terminus, OFL-1.1)
 #include "font_cyrillic.h"
 
 namespace {
 Adafruit_ST7735 tft(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 
+// Cache of the current note in reader mode: text is wrapped into lines once
+// when the note is opened or panic mode changes, while scrolling only redraws
+// the visible window. This keeps autoscroll speed independent of note size.
 // Кэш текущей заметки в режиме чтения: текст переносится по строкам один раз
 // при открытии заметки/смене паники, а прокрутка только перерисовывает
 // видимое окно. Так скорость автоскролла не зависит от размера заметки.
 String g_readerTitle;
 std::vector<String> g_readerLines;
 
+// Service bytes in display strings: toggle the style of the following text.
+// They are not glyphs themselves, so they are not in the font.
 // Служебные байты в строках дисплея: переключают стиль следующего текста.
 // Сами по себе глифами не являются, поэтому в шрифте их нет.
 static constexpr uint8_t GLYPH_BOLD_TOGGLE = 0x01;
@@ -29,6 +35,7 @@ static constexpr uint8_t GLYPH_CODE_TOGGLE = 0x02;
 static constexpr uint8_t STYLE_BOLD = 0x01;
 static constexpr uint8_t STYLE_CODE = 0x02;
 
+// Prefix of a two-byte extended glyph code: 0xFE <index in FontCyrillicExt>.
 // Префикс двухбайтового кода расширенного глифа: 0xFE <индекс в FontCyrillicExt>.
 static constexpr uint8_t GLYPH_EXT_PREFIX = 0xFE;
 
@@ -37,6 +44,7 @@ struct StyledGlyph {
   uint8_t style;
 };
 
+// FontCyrillic metrics: 6 px wide, 7 px advance, 12 px high, yOffset = -10.
 // Метрики FontCyrillic: ширина 6 px, шаг 7 px, высота 12 px, yOffset = -10.
 static constexpr int CHAR_W      = 7;
 static constexpr int LINE_STEP_Y = 12;
@@ -44,7 +52,7 @@ static constexpr int FONT_ASCENT = 10;
 static constexpr int MARGIN_X    = 4;
 static constexpr int HEADER_H    = 18;
 static constexpr int HEADER_BASE_Y = 13;
-static constexpr int BODY_TOP_Y  = 29;   // Базовая линия первой строки; верх глифа на y = 19
+static constexpr int BODY_TOP_Y  = 29;   // Baseline of the first line; glyph top at y = 19 / Базовая линия первой строки; верх глифа на y = 19
 static constexpr int FOOTER_SEP_Y  = 113;
 static constexpr int FOOTER_BASE_Y = 125;
 static constexpr int TEXT_COLS = (TFT_WIDTH - MARGIN_X * 2) / CHAR_W;
@@ -104,7 +112,7 @@ uint16_t findSymbolGlyph(uint32_t cp) {
 }
 
 uint16_t displayGlyphFor(uint32_t cp) {
-  if (cp == '\t' || cp == 0x00A0) { // табуляция и неразрывный пробел
+  if (cp == '\t' || cp == 0x00A0) { // tab and non-breaking space / табуляция и неразрывный пробел
     return ' ';
   } else if (cp >= 0x20 && cp <= 0x7E) {
     return static_cast<uint16_t>(cp);
@@ -121,6 +129,8 @@ uint16_t displayGlyphFor(uint32_t cp) {
   return symbol ? symbol : static_cast<uint16_t>('?');
 }
 
+// Appends a glyph code to a display string: base codes use one byte,
+// extended codes (0x0100..0x01FF) use two bytes: 0xFE and an index.
 // Добавляет код глифа в строку дисплея: базовые коды занимают один байт,
 // расширенные (0x0100..0x01FF) — два байта: 0xFE и индекс.
 void appendGlyph(String& out, uint16_t glyph) {
@@ -169,6 +179,11 @@ bool findSingle(const std::vector<uint32_t>& cps, size_t from, uint32_t a) {
   return false;
 }
 
+// Simple note markup:
+//   **bold** / __bold__  — synthetic bold (1 px shift), same color as text;
+//   `code`               — Theme::kCode color;
+//   "# Heading"          — bold heading in text color (hash marks stripped);
+//   "- item" / "* item"  — list marker replaced with •.
 // Простая разметка для заметок:
 //   **жирный** / __жирный__  — псевдожирный шрифт (сдвиг на 1 px), цвет как у текста;
 //   `код`                    — цвет Theme::kCode;
@@ -337,6 +352,11 @@ void applyBodyFont() {
   tft.setTextSize(1);
 }
 
+// Draws a string of glyphs, honoring service style toggles.
+// The custom Adafruit GFX font does not fill the background, so the caller
+// must clear the screen area first (fillScreen/fillRect).
+// Bold is synthetic: the glyph is drawn twice with a 1 px shift, because
+// Terminus 6x12 has no separate bold face.
 // Рисует строку глифов, учитывая служебные переключатели стиля.
 // Кастомный шрифт Adafruit GFX не закрашивает фон, поэтому вызывающий код
 // обязан предварительно очистить область экрана (fillScreen/fillRect).
@@ -393,6 +413,9 @@ void printGlyphs(int x, int baselineY, const String& glyphs, uint16_t fg, uint16
     run[runLen] = '\0';
 
     applyBodyFont();
+    // Draw with drawChar, not tft.print: some font service codes
+    // (e.g. 0x0A for µ and 0x0D for ¼) match '\n' and '\r', which
+    // Adafruit_GFX::write() treats as newline/carriage return.
     // Рисуем через drawChar, а не tft.print: часть служебных кодов шрифта
     // (например, 0x0A для µ и 0x0D для ¼) совпадает с '\n' и '\r', которые
     // Adafruit_GFX::write() воспринимает как перевод строки/возврат каретки.
@@ -575,6 +598,7 @@ void drawSaveBar(uint8_t percent) {
                  Theme::kProgressFill);
   }
 
+  // Redraw only the percentage area, not the whole screen.
   // Перерисовываем только область процента, не весь экран.
   tft.fillRect(0, 82, TFT_WIDTH, 18, Theme::kBackground);
   char pctText[8];

@@ -1,0 +1,5 @@
+INTRODUCTION
+ESP32-C3 SuperMini
+ST7735 160x128 display
+Navigate with buttons
+Edit via AP web UI

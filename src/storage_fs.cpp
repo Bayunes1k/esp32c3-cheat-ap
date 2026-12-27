@@ -32,6 +32,7 @@ String storageNormalizeFilename(const String& rawName) {
   if (clean.isEmpty()) {
     return "";
   }
+  // Reject paths and control characters instead of silently mangling the name.
   // Отклоняем пути и управляющие символы вместо тихого искажения имени.
   if (clean.indexOf('/') >= 0 || clean.indexOf('\\') >= 0 ||
       clean.indexOf("..") >= 0) {
@@ -98,6 +99,7 @@ void storageRefresh() {
     file = dir.openNextFile();
   }
 
+  // Deterministic order in the list and in the web UI.
   // Детерминированный порядок в списке и в веб-интерфейсе.
   std::sort(g_notes.begin(), g_notes.end(),
             [](const NoteItem& a, const NoteItem& b) {
@@ -154,6 +156,8 @@ WriteNoteResult storageWriteNote(const String& filename, const String& content,
 
   String path = String(NOTES_DIR) + "/" + safe;
   if (!LittleFS.exists(path)) {
+    // Check the note count limit only for a new file:
+    // an existing note can be overwritten even with all 64 slots used.
     // Лимит на количество заметок проверяем только для нового файла:
     // существующую заметку можно перезаписать и при 64 занятых слотах.
     storageRefresh();

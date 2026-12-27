@@ -1,152 +1,172 @@
 # ESP32-C3 Cheat Sheet
 
-Лёгкая электронная шпаргалка на **ESP32-C3 SuperMini** с дисплеем **ST7735 1.77" (160×128)** и тремя тактовыми кнопками. Прошивка умеет показывать текстовые заметки из LittleFS, редактировать их через встроенный Wi‑Fi‑портал и быстро маскировать содержимое в режиме «паники».
+**English** | [Русский](README.ru.md)
 
-## Возможности
+![ESP32-C3 Cheat Sheet device in hand](docs/images/hero.jpg)
 
-- Список заметок и чтение с прокруткой: кириллица, базовый ASCII, стрелки, маркеры, математические знаки, степени и индексы, греческие буквы и псевдографика.
-- Простая разметка заметок: `**жирный**`, `` `код` ``, заголовки `#` и маркеры списков.
-- 9 строк текста по 21 символу в режиме чтения, счётчик строк в шапке.
-- Хранение заметок в LittleFS: до 64 файлов `.txt`, до 16 КБ каждый.
-- Встроенный веб‑интерфейс: создание, редактирование, удаление заметок, прогресс сохранения.
-- Режим «паники»: маскирует текст на экране и блокирует Wi‑Fi AP; состояние сохраняется в NVS и переживает перезагрузку.
-- Единый шрифт интерфейса на всех экранах TFT, цвета вынесены в `src/theme.h`.
+A pocket electronic cheat sheet built on the **ESP32-C3 SuperMini** with a **ST7735 1.77" (160×128)** display and three tactile buttons. The firmware shows text notes stored in LittleFS, lets you edit them through a built-in Wi-Fi portal, and can quickly mask the screen in "panic" mode.
 
-## Управление
+## Features
 
-Кнопки расположены физически **сверху вниз**:
+- Note list and scrolling reader: Cyrillic, basic ASCII, arrows, markers, math symbols, superscripts and subscripts, Greek letters and box-drawing characters.
+- Simple note markup: `**bold**`, `` `code` ``, `#` headings and list markers.
+- 9 lines of 21 characters in reader mode, with a line counter in the header.
+- Notes stored in LittleFS: up to 64 `.txt` files, up to 16 KB each.
+- Built-in web UI in English and Russian: create, edit and delete notes, with save progress. The EN/RU switch is in the page header; on first visit the language is chosen from the browser and then remembered.
+- Panic mode: masks screen content and blocks the Wi-Fi AP; the state is saved in NVS and survives reboots.
+- One UI font on all TFT screens; colors are defined in `src/theme.h`.
 
-| Кнопка | GPIO | Назначение |
+## Controls
+
+The buttons are physically arranged **top to bottom**:
+
+| Button | GPIO | Action |
 |---|---|---|
-| Верхняя | 1 | Вперёд в списке / скролл вверх |
-| Средняя | 0 | Выбор, отмена, выход |
-| Нижняя | 5 | Назад в списке / скролл вниз |
+| Top | 1 | Next in list / scroll up |
+| Middle | 0 | Select, cancel, exit |
+| Bottom | 5 | Previous in list / scroll down |
 
-- **Список:** короткое нажатие верхней/нижней — переход между заметками; средняя — открыть заметку.
-- **Чтение:** верхняя/нижняя — прокрутка на 3 строки; удержание — быстрый автоскролл. Долгое удержание средней — выход в список.
-- **Wi‑Fi AP:** удерживать все три кнопки ~0,6 с. Выход — то же комбинацией или долгим удержанием средней.
-- **Паника (маскировка):** три быстрых коротких нажатия средней кнопки подряд.
-- **Расшифровка:** удерживать вместе верхнюю и нижнюю ~2 с, отпустить, затем в течение 3 с коротко нажать среднюю.
-- В режиме паники Wi‑Fi AP не запускается; если он был открыт, он сразу закрывается.
+- **List:** a short press of top/bottom switches notes; middle opens the note.
+- **Reader:** top/bottom scroll by 3 lines; hold for fast autoscroll. Long press of middle returns to the list.
+- **Wi-Fi AP:** hold all three buttons for ~0.6 s. Exit with the same combo or a long press of middle.
+- **Panic (masking):** three quick short presses of the middle button in a row.
+- **Unmask:** hold top and bottom together for ~2 s, release, then short press middle within 3 s.
+- In panic mode the Wi-Fi AP does not start; if it was active, it closes immediately.
 
-> Одиночное нажатие средней в списке срабатывает с задержкой ~350 мс: это окно нужно, чтобы отличить обычный клик от тройного.
+> A single middle click in the list has a ~350 ms delay: the window is needed to distinguish a normal click from a triple click.
 
-## Железо и распиновка
+## Hardware and wiring
 
-- ESP32-C3 SuperMini (4 МБ Flash, без PSRAM)
+- ESP32-C3 SuperMini (4 MB Flash, no PSRAM)
 - ST7735 1.77", 128×160, rotation 1 → 160×128
 
-| Сигнал | GPIO |
+| Signal | GPIO |
 |---|---|
 | TFT SCK | 4 |
 | TFT MOSI / SDA | 6 |
 | TFT RST | 3 |
 | TFT DC / RS | 2 |
 | TFT CS | 7 |
-| Кнопка «верх» | 1 |
-| Кнопка «средняя» | 0 |
-| Кнопка «низ» | 5 |
-| Светодиод платы | 8 |
+| Top button | 1 |
+| Middle button | 0 |
+| Bottom button | 5 |
+| Onboard LED | 8 |
 
-Кнопки подключаются на GND и используют внутреннюю подтяжку `INPUT_PULLUP`.
+The buttons connect to GND and use the internal `INPUT_PULLUP`.
 
-## Сборка и прошивка
+![Wiring diagram: ESP32-C3 SuperMini, ST7735 display and three buttons](docs/images/wiring-diagram.png)
 
-Проект использует [PlatformIO](https://platformio.org/) и Arduino framework:
+## Gallery
+
+| Front | Notes list |
+|---|---|
+| ![Device front](docs/images/device-front.jpg) | ![Notes list screen](docs/images/screen-notes.jpg) |
+| **Wi-Fi AP screen** | **Device in hand** |
+| ![Wi-Fi AP screen](docs/images/screen-wifi-ap.jpg) | ![Device in hand](docs/images/hero.jpg) |
+| **Back with battery** | **Back wiring** |
+| ![Back with battery](docs/images/device-back-battery.jpg) | ![Back wiring](docs/images/device-back-wiring.jpg) |
+
+## Build and flash
+
+The project uses [PlatformIO](https://platformio.org/) with the Arduino framework:
 
 ```bash
-# Сборка
+# Build
 pio run
 
-# Прошивка только firmware (заметки в LittleFS сохраняются)
+# Flash firmware only (notes in LittleFS are preserved)
 pio run -t upload
 
-# Первичная заливка/полная перезаливка образа LittleFS из data/
-# ВНИМАНИЕ: стирает все заметки, созданные на устройстве!
+# First-time upload / full reflash of the LittleFS image from data/
+# WARNING: erases all notes created on the device!
 pio run -t uploadfs
 ```
 
-Веб‑интерфейс встроен в прошивку, поэтому для его обновления `uploadfs` не нужен. После `upload` заметки на устройстве остаются на месте.
+The web UI is embedded in the firmware, so updating it does not require `uploadfs`. After `upload`, the notes on the device stay in place.
 
-## Wi‑Fi портал
+## Wi-Fi portal
 
-1. Войти в режим AP (удержание трёх кнопок).
-2. Подключиться к сети:
+1. Enter AP mode (hold all three buttons).
+2. Connect to the network:
    - **SSID:** `cheatsheet32`
-   - **Пароль:** `CSheeat32`
-3. Открыть в браузере `http://10.0.0.1/`.
+   - **Password:** `CSheeat32`
+3. Open `http://10.0.0.1/` in a browser.
 
-На экране устройства показываются SSID, пароль, IP и число подключённых клиентов, а во время сохранения — прогресс записи и результат. В веб‑интерфейсе название заметки вводится и показывается **без расширения `.txt`** — оно добавляется автоматически; имена с путями и недопустимыми символами отклоняются.
+The device screen shows the SSID, password, IP and client count, and during a save it shows write progress and the result. In the web UI, a note name is entered and displayed **without the `.txt` extension** — it is added automatically; names with paths or invalid characters are rejected.
 
-## Заметки и ограничения
+## Notes and limits
 
-- Заголовок заметки на экране — **имя файла без `.txt`**, а не первая строка текста.
-- Максимальный размер заметки — **16 КБ** в UTF‑8.
-- Максимум **64** заметки.
-- Имя заметки (без `.txt`) — до **59 байт** в UTF‑8, чтобы полное имя файла помещалось в лимит LittleFS (63 байта + завершающий ноль).
-- Список сортируется по имени файла.
-- При превышении лимита веб и устройство показывают понятную ошибку.
-- Поддерживаемые символы: латиница, цифры, базовая пунктуация, русские буквы `А–Я`, `а–я`, `Ё`, `ё`, а также:
-  - стрелки `← ↑ → ↓ ↔ ↕ ⇐ ⇒ ⇔ ⇑ ⇓ ▲ ▼ ◀ ▶` и маркеры `• ✓ ✔ ✗ ✘ ● ○ ■ ▬ ◆`;
-  - математика `± × ÷ ≈ ≠ ≤ ≥ ∞ √ ° µ ∈ ∉ ≡ − ∩ ∪ ⊂ ⊃ ⊆ ⊇ ⊥ ∥ ∀ ∃ ∅ ∇ ∧ ∨ ∓ ∔ ∑ ∏ ½ ¼ ¾`;
-  - степени `⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁱ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ` и индексы `₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌ ₍ ₎ ₐ ₑ ₒ ₓ ₔ ₕ ₖ ₗ ₘ ₚ`;
-  - греческие буквы `Α–Ω` и `α–ω` (включая `ς`), а также варианты `ϑ ϕ ϰ ϱ ϵ`;
-  - типографика `— – « » “ ” ‘ ’ … · № © ® ™`;
-  - псевдографика `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼`, `═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬`, `╭ ╮ ╯ ╰`.
+- The note title on screen is the **filename without `.txt`**, not the first line of text.
+- Maximum note size is **16 KB** in UTF-8.
+- Maximum of **64** notes.
+- Note name (without `.txt`) is up to **59 bytes** in UTF-8, so the full filename fits the LittleFS limit (63 bytes + terminating NUL).
+- The list is sorted by filename.
+- When a limit is exceeded, the web UI and the device show a clear error.
+- Supported characters: Latin letters, digits, basic punctuation, Russian letters `А–Я`, `а–я`, `Ё`, `ё`, plus:
+  - arrows `← ↑ → ↓ ↔ ↕ ⇐ ⇒ ⇔ ⇑ ⇓ ▲ ▼ ◀ ▶` and markers `• ✓ ✔ ✗ ✘ ● ○ ■ ▬ ◆`;
+  - math `± × ÷ ≈ ≠ ≤ ≥ ∞ √ ° µ ∈ ∉ ≡ − ∩ ∪ ⊂ ⊃ ⊆ ⊇ ⊥ ∥ ∀ ∃ ∅ ∇ ∧ ∨ ∓ ∔ ∑ ∏ ½ ¼ ¾`;
+  - superscripts `⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁱ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ` and subscripts `₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌ ₍ ₎ ₐ ₑ ₒ ₓ ₔ ₕ ₖ ₗ ₘ ₚ`;
+  - Greek letters `Α–Ω` and `α–ω` (including `ς`), plus variants `ϑ ϕ ϰ ϱ ϵ`;
+  - typography `— – « » “ ” ‘ ’ … · № © ® ™`;
+  - box drawing `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼`, `═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬`, `╭ ╮ ╯ ╰`.
 
-  Символы `∑` и `∏` отсутствуют в Terminus и нарисованы вручную. Неизвестные символы и эмодзи заменяются на `?`.
+  Symbols `∑` and `∏` are missing from Terminus and drawn by hand. Unknown symbols and emoji are replaced with `?`.
 
-## Разметка заметок
+## Note markup
 
-В тексте заметки поддерживается простая разметка в стиле Markdown:
+Notes support simple Markdown-style markup:
 
-- `**жирный**` или `__жирный__` — жирное начертание (синтетическое: глиф рисуется со сдвигом на 1 px); цвет текста не меняется;
-- `` `код` `` — выделение цветом кода (`Theme::kCode`), отличным от цвета обычного текста;
-- строка вида `# Заголовок` (1–6 решёток) — жирный заголовок цвета обычного текста, решётки не показываются;
-- строка вида `- пункт`, `* пункт` или `+ пункт` — маркер списка заменяется на `•`.
+- `**bold**` or `__bold__` — bold style (synthetic: the glyph is drawn with a 1 px shift); the text color does not change;
+- `` `code` `` — highlighted with the code color (`Theme::kCode`), different from regular text;
+- a line like `# Heading` (1–6 hash marks) — a bold heading in the regular text color, hash marks are not shown;
+- a line like `- item`, `* item` or `+ item` — the list marker is replaced with `•`.
 
-Остальной Markdown (таблицы, ссылки, картинки) не разбирается: текст выводится как есть и переносится по 21 символу. Псевдографику для таблиц можно рисовать вручную, но на экране 160×128 широкие таблицы будут переноситься. В режиме паники разметка не обрабатывается — показывается шум.
+Other Markdown (tables, links, images) is not parsed: text is shown as is and wrapped at 21 characters. Box drawing can be used to draw tables manually, but on a 160×128 screen wide tables will wrap. In panic mode markup is not processed — noise is shown instead.
 
-## Генерация заметок нейросетью
+## AI note generation
 
-В корне лежит готовый промпт [`PROMPT.md`](PROMPT.md). Прикрепите его к запросу в нейросети и опишите нужную тему — в файле перечислены все поддерживаемые символы, ограничения экрана (21×9), правила разметки и формат ответа, чтобы модель вернула готовый текст заметки без лишнего форматирования и неподдерживаемых символов.
+The repository includes a ready-to-use prompt in [`PROMPT.md`](PROMPT.md) (Russian version: [`PROMPT.ru.md`](PROMPT.ru.md)). Attach it to a request in an AI chat and describe the topic you need — the file lists all supported symbols, screen limits (21×9), markup rules and the response format, so the model returns a ready note text without extra formatting or unsupported characters.
 
-Проверочная заметка со всеми 357 видимыми глифами шрифта — `data/notes/00_symbols_check.txt`.
+A check note with all 357 visible font glyphs is in `data/notes/00_symbols_check.txt`.
 
-## Настройка
+## Configuration
 
-- Пины, тайминги кнопок, лимиты, параметры AP — в `src/config.h`.
-- Цвета интерфейса — в `src/theme.h` (формат RGB565): `kText` — обычный текст, жирный текст и заголовки, `kCode` — inline-код, `kInfo` — информационные уведомления и процент сохранения.
-- Веб‑интерфейс — в `src/web_ui.h` (одна копия, встраивается в прошивку).
-- Шрифт — `src/font_cyrillic.h` (генерируется `tools/generate_fonts.py` из Terminus 12px `ter-u12n.bdf`; символы `∑` и `∏` дорисованы вручную; см. `THIRD_PARTY_NOTICES.md`).
+- Pins, button timings, limits and AP settings are in `src/config.h`.
+- UI colors are in `src/theme.h` (RGB565 format): `kText` — regular text, bold text and headings, `kCode` — inline code, `kInfo` — informational notices and save percentage.
+- The web UI is in `src/web_ui.h` (one copy, embedded in the firmware). The interface language defaults to the browser language and can be switched with the EN/RU buttons; the choice is stored in browser `localStorage`.
+- The font is in `src/font_cyrillic.h` (generated by `tools/generate_fonts.py` from Terminus 12px `ter-u12n.bdf`; `∑` and `∏` are drawn by hand; see `THIRD_PARTY_NOTICES.md`).
 
-## Структура проекта
+## Project structure
 
-```
+```text
 src/
-  main.cpp           логика режимов, паника, NVS, обработка событий
-  config.h           пины, тайминги, лимиты, SSID/пароль AP
-  theme.h            цвета интерфейса
-  input_buttons.*    антидребезг, автоскролл, комбо, тройной клик, расшифровка
-  storage_fs.*       LittleFS, чтение/запись чанками с прогрессом
-  ui_display.*       отрисовка экранов TFT
-  font_cyrillic.h    растровый шрифт (OFL-1.1)
-  web_portal.*       Wi‑Fi AP, HTTP API, прогресс сохранения
-  web_ui.h           встроенная HTML-страница портала
-data/notes/          примеры заметок и проверка шрифта 00_symbols_check.txt
+  main.cpp           mode logic, panic mode, NVS, event handling
+  config.h           pins, timings, limits, AP SSID/password
+  theme.h            UI colors
+  input_buttons.*    debounce, autoscroll, combos, triple click, unmask
+  storage_fs.*       LittleFS, chunked read/write with progress
+  ui_display.*       TFT screen rendering
+  font_cyrillic.h    bitmap font (OFL-1.1)
+  web_portal.*       Wi-Fi AP, HTTP API, save progress
+  web_ui.h           embedded HTML page of the portal (EN/RU)
+data/notes/          sample notes (RU/EN) and font check 00_symbols_check.txt
+docs/images/         device photos and wiring diagram
 tools/
-  generate_fonts.py  генерация шрифта из Terminus BDF (опционально)
-PROMPT.md            промпт для нейросети по генерации заметок
+  generate_fonts.py  generate the font from Terminus BDF (optional)
+PROMPT.md            AI note generation prompt (English)
+PROMPT.ru.md         AI note generation prompt (Russian)
+THIRD_PARTY_NOTICES.md / THIRD_PARTY_NOTICES.ru.md
+licenses/            OFL-1.1 text and bilingual license overview
 partitions_custom.csv
 platformio.ini
 ```
 
-## Безопасность
+## Security
 
-Режим «паники» — это обратимая визуальная маскировка, **не шифрование**. Она не защищает файлы в LittleFS от того, у кого есть физический доступ к плате и возможность прошить её заново. Пароль Wi‑Fi AP задан в исходниках и предназначен для локального использования; при необходимости поменяйте его в `src/config.h`.
+Panic mode is reversible visual masking, **not encryption**. It does not protect files in LittleFS from anyone with physical access to the board and the ability to reflash it. The Wi-Fi AP password is set in the source code and intended for local use; change it in `src/config.h` if needed.
 
-## Лицензия
+## License
 
-Проект распространяется под **GNU GPL v3 (GPL-3.0-only)** — см. [LICENSE](LICENSE). Сторонние компоненты и шрифт описаны в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The project is distributed under **GNU GPL v3 (GPL-3.0-only)** — see [LICENSE](LICENSE). Third-party components and the font are described in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); a bilingual overview is in [licenses/README.md](licenses/README.md).
 
 Copyright (C) 2026 [Bayunes1k](https://github.com/Bayunes1k)

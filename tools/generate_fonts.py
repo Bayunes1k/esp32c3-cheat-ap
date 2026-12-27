@@ -1,7 +1,18 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Bayunes1k
 # SPDX-License-Identifier: GPL-3.0-only
-"""Генератор src/font_cyrillic.h из Terminus Font (BDF).
+"""Generate src/font_cyrillic.h from Terminus Font (BDF).
+
+Usage:
+    python3 tools/generate_fonts.py --bdf /path/to/ter-u12n.bdf \
+        --out src/font_cyrillic.h
+
+The script takes basic ASCII, Russian letters and additional symbols
+(box drawing, arrows, math, subscripts, Greek alphabet, markers) from
+Terminus 12px (6x12). Symbols missing in Terminus (∑, ∏) are defined in
+CUSTOM_GLYPHS.
+
+Генератор src/font_cyrillic.h из Terminus Font (BDF).
 
 Использование:
     python3 tools/generate_fonts.py --bdf /path/to/ter-u12n.bdf \
@@ -23,10 +34,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BDF = Path("ter-u12n.bdf")
 DEFAULT_OUT = ROOT / "src" / "font_cyrillic.h"
 
+# Base extra symbols: codes 0x03..0x1F and 0xC1..0xFD
+# (0x01/0x02 are reserved for style toggles).
 # Базовые дополнительные символы: коды 0x03..0x1F и 0xC1..0xFD
 # (0x01/0x02 заняты переключателями стиля).
 BASE_EXTRA_CODEPOINTS = [
-    # Типографика и пунктуация
+    # Typography and punctuation / Типографика и пунктуация
     0x00A9,  # ©
     0x00AB,  # «
     0x00AE,  # ®
@@ -42,7 +55,7 @@ BASE_EXTRA_CODEPOINTS = [
     0x2026,  # …
     0x2116,  # №
     0x2122,  # ™
-    # Стрелки и треугольники
+    # Arrows and triangles / Стрелки и треугольники
     0x2190,  # ←
     0x2191,  # ↑
     0x2192,  # →
@@ -55,7 +68,7 @@ BASE_EXTRA_CODEPOINTS = [
     0x25B6,  # ▶
     0x25BC,  # ▼
     0x25C0,  # ◀
-    # Маркеры и значки
+    # Markers and icons / Маркеры и значки
     0x25A0,  # ■
     0x25AC,  # ▬
     0x25C6,  # ◆
@@ -65,7 +78,7 @@ BASE_EXTRA_CODEPOINTS = [
     0x2714,  # ✔
     0x2717,  # ✗
     0x2718,  # ✘
-    # Математика и спецсимволы
+    # Math and special symbols / Математика и спецсимволы
     0x00B0,  # °
     0x00B1,  # ±
     0x00B2,  # ²
@@ -94,7 +107,7 @@ BASE_EXTRA_CODEPOINTS = [
     0x2282,  # ⊂
     0x2283,  # ⊃
     0x22A5,  # ⊥
-    # Псевдографика: одинарные линии
+    # Box drawing: single lines / Псевдографика: одинарные линии
     0x2500,  # ─
     0x2502,  # │
     0x250C,  # ┌
@@ -106,7 +119,7 @@ BASE_EXTRA_CODEPOINTS = [
     0x252C,  # ┬
     0x2534,  # ┴
     0x253C,  # ┼
-    # Псевдографика: двойные линии
+    # Box drawing: double lines / Псевдографика: двойные линии
     0x2550,  # ═
     0x2551,  # ║
     0x2554,  # ╔
@@ -118,17 +131,19 @@ BASE_EXTRA_CODEPOINTS = [
     0x2566,  # ╦
     0x2569,  # ╩
     0x256C,  # ╬
-    # Псевдографика: скруглённые углы
+    # Box drawing: rounded corners / Псевдографика: скруглённые углы
     0x256D,  # ╭
     0x256E,  # ╮
     0x256F,  # ╯
     0x2570,  # ╰
 ]
 
+# Extended symbols: emitted as a two-byte sequence 0xFE <index>
+# from the second font, FontCyrillicExt.
 # Расширенные символы: выводятся двухбайтовой последовательностью
 # 0xFE <индекс> из второго шрифта FontCyrillicExt.
 EXT_EXTRA_CODEPOINTS = [
-    # Верхние индексы (степени); ² и ³ уже есть в базовом наборе
+    # Superscripts; ² and ³ are already in the base set / Верхние индексы (степени); ² и ³ уже есть в базовом наборе
     0x00B9,  # ¹
     0x2070,  # ⁰
     0x2071,  # ⁱ
@@ -144,7 +159,7 @@ EXT_EXTRA_CODEPOINTS = [
     0x207D,  # ⁽
     0x207E,  # ⁾
     0x207F,  # ⁿ
-    # Нижние индексы
+    # Subscripts / Нижние индексы
     0x2080,  # ₀
     0x2081,  # ₁
     0x2082,  # ₂
@@ -170,7 +185,7 @@ EXT_EXTRA_CODEPOINTS = [
     0x2097,  # ₗ
     0x2098,  # ₘ
     0x209A,  # ₚ
-    # Греческий алфавит (Δ, Ω, π уже есть в базовом наборе)
+    # Greek alphabet (Δ, Ω, π are already in the base set) / Греческий алфавит (Δ, Ω, π уже есть в базовом наборе)
     0x0391,  # Α
     0x0392,  # Β
     0x0393,  # Γ
@@ -222,7 +237,7 @@ EXT_EXTRA_CODEPOINTS = [
     0x03F0,  # ϰ
     0x03F1,  # ϱ
     0x03F5,  # ϵ
-    # Дополнительная математика, логика и стрелки
+    # Additional math, logic and arrows / Дополнительная математика, логика и стрелки
     0x2195,  # ↕
     0x21D1,  # ⇑
     0x21D3,  # ⇓
@@ -237,10 +252,11 @@ EXT_EXTRA_CODEPOINTS = [
     0x2228,  # ∨
     0x2286,  # ⊆
     0x2287,  # ⊇
-    0x220F,  # ∏ (нет в Terminus, рисуется вручную)
-    0x2211,  # ∑ (нет в Terminus, рисуется вручную)
+    0x220F,  # ∏ (missing in Terminus, drawn manually / нет в Terminus, рисуется вручную)
+    0x2211,  # ∑ (missing in Terminus, drawn manually / нет в Terminus, рисуется вручную)
 ]
 
+# Glyphs missing in Terminus: 12 rows of 6 pixels.
 # Глифы, отсутствующие в Terminus: 12 строк по 6 пикселей.
 CUSTOM_GLYPHS: dict[int, list[str]] = {
     0x220F: [  # ∏
@@ -273,6 +289,7 @@ CUSTOM_GLYPHS: dict[int, list[str]] = {
     ],
 }
 
+# Slots for base extra symbols (0x01/0x02 are style toggles).
 # Слоты под базовые дополнительные символы (0x01/0x02 — переключатели стиля).
 BASE_EXTRA_CODES = list(range(0x03, 0x20)) + list(range(0xC1, 0xFE))
 
@@ -287,7 +304,9 @@ LAST_CODE = 0xFD
 
 
 def parse_bdf(path: Path) -> dict[int, tuple[int, int, list[int]]]:
-    """Возвращает {encoding: (dwidth, bbx_width, rows)} для глифов BDF."""
+    """Return {encoding: (dwidth, bbx_width, rows)} for BDF glyphs.
+    Возвращает {encoding: (dwidth, bbx_width, rows)} для глифов BDF.
+    """
     glyphs: dict[int, tuple[int, int, list[int]]] = {}
     encoding: int | None = None
     dwidth = 0
@@ -323,17 +342,25 @@ def parse_bdf(path: Path) -> dict[int, tuple[int, int, list[int]]]:
 
 def art_to_rows(art: list[str]) -> list[int]:
     if len(art) != GLYPH_HEIGHT:
-        raise ValueError(f"ожидалось {GLYPH_HEIGHT} строк, получено {len(art)}")
+        raise ValueError(
+            f"expected {GLYPH_HEIGHT} rows, got {len(art)} / "
+            f"ожидалось {GLYPH_HEIGHT} строк, получено {len(art)}"
+        )
     rows: list[int] = []
     for line in art:
         if len(line) != GLYPH_WIDTH:
-            raise ValueError(f"строка должна быть шириной {GLYPH_WIDTH}: {line!r}")
+            raise ValueError(
+                f"row width must be {GLYPH_WIDTH}: {line!r} / "
+                f"строка должна быть шириной {GLYPH_WIDTH}: {line!r}"
+            )
         row = 0
         for col, ch in enumerate(line):
             if ch == "#":
                 row |= 1 << (7 - col)
             elif ch != ".":
-                raise ValueError(f"недопустимый символ в глифе: {ch!r}")
+                raise ValueError(
+                    f"invalid glyph character: {ch!r} / недопустимый символ в глифе: {ch!r}"
+                )
         rows.append(row)
     return rows
 
@@ -343,7 +370,13 @@ def is_box_drawing(cp: int) -> bool:
 
 
 def extend_box_row(row: int) -> int:
-    """Добавляет 7-й столбец, дублируя правый пиксель.
+    """Add the 7th column by duplicating the rightmost pixel.
+
+    The cursor advance is 7 px, while Terminus glyphs are 6 px wide. For box
+    drawing the 7th column is filled so horizontal lines in neighbouring
+    glyphs have no 1 px gap.
+
+    Добавляет 7-й столбец, дублируя правый пиксель.
 
     Шаг курсора равен 7 px, а глифы Terminus — 6 px. Для псевдографики
     седьмой столбец заполняется, чтобы горизонтальные линии соседних
@@ -353,9 +386,14 @@ def extend_box_row(row: int) -> int:
 
 
 def pack_glyph(rows: list[int], width: int = GLYPH_WIDTH) -> bytes:
-    """Упаковывает строки BDF в битовый поток Adafruit GFX (MSB-first)."""
+    """Pack BDF rows into an Adafruit GFX bitstream (MSB-first).
+    Упаковывает строки BDF в битовый поток Adafruit GFX (MSB-first).
+    """
     if len(rows) != GLYPH_HEIGHT:
-        raise ValueError(f"ожидалось {GLYPH_HEIGHT} строк, получено {len(rows)}")
+        raise ValueError(
+            f"expected {GLYPH_HEIGHT} rows, got {len(rows)} / "
+            f"ожидалось {GLYPH_HEIGHT} строк, получено {len(rows)}"
+        )
     bits: list[int] = []
     for row in rows:
         for col in range(width):
@@ -372,12 +410,19 @@ def pack_glyph(rows: list[int], width: int = GLYPH_WIDTH) -> bytes:
 
 
 def build_base_code_map() -> dict[int, int]:
-    """Соответствие код базового глифа -> Unicode codepoint."""
+    """Map base glyph code -> Unicode codepoint.
+    Соответствие код базового глифа -> Unicode codepoint.
+    """
     symbols = sorted(set(BASE_EXTRA_CODEPOINTS))
     if len(symbols) != len(BASE_EXTRA_CODEPOINTS):
-        raise ValueError("в BASE_EXTRA_CODEPOINTS есть дубликаты")
+        raise ValueError(
+            "duplicates in BASE_EXTRA_CODEPOINTS / "
+            "в BASE_EXTRA_CODEPOINTS есть дубликаты"
+        )
     if len(symbols) != len(BASE_EXTRA_CODES):
         raise ValueError(
+            f"expected {len(BASE_EXTRA_CODES)} base symbols, "
+            f"got {len(symbols)} / "
             f"базовых символов должно быть {len(BASE_EXTRA_CODES)}, "
             f"получено {len(symbols)}"
         )
@@ -399,10 +444,13 @@ def glyph_rows_for(cp: int, bdf: dict[int, tuple[int, int, list[int]]]) -> list[
     if cp in CUSTOM_GLYPHS:
         return art_to_rows(CUSTOM_GLYPHS[cp])
     if cp not in bdf:
-        raise ValueError(f"в BDF нет символа U+{cp:04X}")
+        raise ValueError(
+            f"BDF has no glyph U+{cp:04X} / в BDF нет символа U+{cp:04X}"
+        )
     dwidth, bbx_width, rows = bdf[cp]
     if dwidth != GLYPH_WIDTH or bbx_width != GLYPH_WIDTH:
         raise ValueError(
+            f"U+{cp:04X}: unexpected metrics dwidth={dwidth}, bbx={bbx_width} / "
             f"U+{cp:04X}: неожиданные метрики dwidth={dwidth}, bbx={bbx_width}"
         )
     return rows
@@ -454,15 +502,23 @@ def generate(bdf: Path) -> str:
 
     ext_symbols = sorted(set(EXT_EXTRA_CODEPOINTS))
     if len(ext_symbols) != len(EXT_EXTRA_CODEPOINTS):
-        raise ValueError("в EXT_EXTRA_CODEPOINTS есть дубликаты")
+        raise ValueError(
+            "duplicates in EXT_EXTRA_CODEPOINTS / "
+            "в EXT_EXTRA_CODEPOINTS есть дубликаты"
+        )
     overlap = sorted(set(ext_symbols) & set(base_code_map.values()))
     if overlap:
         raise ValueError(
-            "символы есть и в базовом, и в расширенном наборе: "
+            "symbols in both base and extended sets: "
+            + ", ".join(f"U+{cp:04X}" for cp in overlap)
+            + " / символы есть и в базовом, и в расширенном наборе: "
             + ", ".join(f"U+{cp:04X}" for cp in overlap)
         )
     if len(ext_symbols) > 256:
-        raise ValueError(f"слишком много расширенных символов: {len(ext_symbols)} > 256")
+        raise ValueError(
+            f"too many extended symbols: {len(ext_symbols)} > 256 / "
+            f"слишком много расширенных символов: {len(ext_symbols)} > 256"
+        )
 
     ext_bitmaps = bytearray()
     ext_glyph_lines: list[str] = []
@@ -500,6 +556,14 @@ def generate(bdf: Path) -> str:
 #include <stdint.h>
 #include <Adafruit_GFX.h>
 
+// Glyph encoding in display strings:
+//   0x01, 0x02 — style toggles (bold / code color), not glyphs;
+//   0x03..0x1F, 0xC1..0xFD — base extra symbols (FontCyrillic);
+//   0x20..0x7E — ASCII; 0x7F — Ё; 0x80..0xBF — А..Я and а..я; 0xC0 — ё;
+//   0xFE <index> — extended symbol from FontCyrillicExt (two bytes).
+// The font is monospaced: 7 px advance, 12 px high; regular glyphs are 6 px,
+// while box-drawing glyphs are 7 px (no gaps in horizontal lines).
+//
 // Кодировка глифов в строках дисплея:
 //   0x01, 0x02 — переключатели стиля (жирный / цвет кода), не глифы;
 //   0x03..0x1F, 0xC1..0xFD — базовые дополнительные символы (FontCyrillic);
@@ -514,6 +578,8 @@ def generate(bdf: Path) -> str:
     header += emit_bitmaps("FontCyrillicExtBitmaps", bytes(ext_bitmaps))
     header += emit_glyphs("FontCyrillicExtGlyphs", ext_glyph_lines)
     header += (
+        "// Unicode -> glyph code table; sorted by codepoint.\n"
+        "// Values 0x0100..0x01FF address FontCyrillicExt glyphs.\n"
         "// Таблица соответствия Unicode -> код глифа; отсортирована по codepoint.\n"
         "// Значения 0x0100..0x01FF адресуют глифы FontCyrillicExt.\n"
         "struct FontSymbol {\n"
@@ -543,18 +609,20 @@ static const GFXfont FontCyrillicExt PROGMEM = {{
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bdf", type=Path, default=DEFAULT_BDF,
-                        help="путь к ter-u12n.bdf (по умолчанию ./ter-u12n.bdf)")
+                        help="path to ter-u12n.bdf (default ./ter-u12n.bdf) / "
+                             "путь к ter-u12n.bdf (по умолчанию ./ter-u12n.bdf)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT,
-                        help="куда записать заголовок (по умолчанию src/font_cyrillic.h)")
+                        help="output header path (default src/font_cyrillic.h) / "
+                             "куда записать заголовок (по умолчанию src/font_cyrillic.h)")
     args = parser.parse_args()
 
     if not args.bdf.is_file():
-        print(f"Не найден BDF: {args.bdf}", file=sys.stderr)
+        print(f"BDF not found / Не найден BDF: {args.bdf}", file=sys.stderr)
         return 1
 
     content = generate(args.bdf)
     args.out.write_text(content, encoding="utf-8", newline="\n")
-    print(f"Записан {args.out} ({len(content)} байт)")
+    print(f"Wrote {args.out} ({len(content)} bytes) / Записан {args.out} ({len(content)} байт)")
     return 0
 
 

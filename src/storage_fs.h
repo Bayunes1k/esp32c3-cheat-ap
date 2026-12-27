@@ -8,8 +8,8 @@
 #include <vector>
 
 struct NoteItem {
-  String filename; // Например: "01_intro.txt"
-  String title;    // Имя файла без ".txt"
+  String filename; // e.g. "01_intro.txt" / Например: "01_intro.txt"
+  String title;    // filename without ".txt" / Имя файла без ".txt"
 };
 
 enum class ReadNoteResult : uint8_t {
@@ -28,6 +28,7 @@ enum class WriteNoteResult : uint8_t {
   IO_ERROR
 };
 
+// Write progress: written and total are in UTF-8 bytes.
 // Прогресс записи: written и total — в байтах UTF-8.
 using NoteWriteProgress = void (*)(size_t written, size_t total, void* ctx);
 

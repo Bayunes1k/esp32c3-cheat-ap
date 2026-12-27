@@ -8,6 +8,14 @@
 #include <stdint.h>
 #include <Adafruit_GFX.h>
 
+// Glyph encoding in display strings:
+//   0x01, 0x02 — style toggles (bold / code color), not glyphs;
+//   0x03..0x1F, 0xC1..0xFD — base extra symbols (FontCyrillic);
+//   0x20..0x7E — ASCII; 0x7F — Ё; 0x80..0xBF — А..Я and а..я; 0xC0 — ё;
+//   0xFE <index> — extended symbol from FontCyrillicExt (two bytes).
+// The font is monospaced: 7 px advance, 12 px high; regular glyphs are 6 px,
+// while box-drawing glyphs are 7 px (no gaps in horizontal lines).
+//
 // Кодировка глифов в строках дисплея:
 //   0x01, 0x02 — переключатели стиля (жирный / цвет кода), не глифы;
 //   0x03..0x1F, 0xC1..0xFD — базовые дополнительные символы (FontCyrillic);
@@ -660,6 +668,8 @@ static const GFXglyph FontCyrillicExtGlyphs[] PROGMEM = {
   { 954, 6, 12, 7, 0, -10 }, // 0x6A U+2287 (⊇)
 };
 
+// Unicode -> glyph code table; sorted by codepoint.
+// Values 0x0100..0x01FF address FontCyrillicExt glyphs.
 // Таблица соответствия Unicode -> код глифа; отсортирована по codepoint.
 // Значения 0x0100..0x01FF адресуют глифы FontCyrillicExt.
 struct FontSymbol {

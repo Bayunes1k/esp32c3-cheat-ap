@@ -22,17 +22,20 @@ SingleButton g_btnUp  = {PIN_BTN_UP,  false, false, 0, 0, 0, false, false, false
 SingleButton g_btnMid = {PIN_BTN_MID, false, false, 0, 0, 0, false, false, false, false, false};
 SingleButton g_btnDn  = {PIN_BTN_DN,  false, false, 0, 0, 0, false, false, false, false, false};
 
+// All-three-button combo (AP).
 // Комбинация всех трёх кнопок (AP).
 bool g_comboArmed  = false;
 bool g_comboAllHeld = false;
 uint32_t g_comboStartMs = 0;
 bool g_comboFired  = false;
 
+// Triple-click detection for the middle button.
 // Распознавание тройного клика средней кнопкой.
 uint8_t g_midClickCount = 0;
 uint32_t g_midLastReleaseMs = 0;
 bool g_midPending = false;
 
+// Two-step decrypt: hold top+bottom, then short middle press.
 // Двухэтапная расшифровка: удержание верх+низ, затем короткая средняя.
 bool g_decryptChordActive = false;
 bool g_decryptChordQualified = false;
@@ -40,6 +43,7 @@ uint32_t g_decryptChordStartMs = 0;
 bool g_decryptArmed = false;
 uint32_t g_decryptArmedUntilMs = 0;
 
+// Small queue so simultaneous button releases are not lost.
 // Небольшая очередь, чтобы одновременные отпускания кнопок не терялись.
 static constexpr uint8_t EVENT_QUEUE_SIZE = 12;
 ButtonEvent g_eventQueue[EVENT_QUEUE_SIZE];
@@ -83,7 +87,7 @@ void resetDecrypt() {
 void pushEvent(ButtonEvent ev) {
   if (ev == ButtonEvent::NONE) return;
   uint8_t next = static_cast<uint8_t>((g_eventTail + 1) % EVENT_QUEUE_SIZE);
-  if (next == g_eventHead) return; // очередь заполнена — крайне маловероятно
+  if (next == g_eventHead) return; // queue full — extremely unlikely / очередь заполнена — крайне маловероятно
   g_eventQueue[g_eventTail] = ev;
   g_eventTail = next;
 }
@@ -155,6 +159,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     resetDecrypt();
   }
 
+  // --- All-three-button combo: Wi-Fi AP ---
   // --- Комбинация всех трёх кнопок: Wi-Fi AP ---
   if (pressedCount >= 2) {
     if (!g_comboArmed) {
@@ -164,6 +169,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
       resetMidClicks();
     }
     if (u && m && d) {
+      // The 0.6 s timer starts only when all three buttons are pressed.
       // Отсчёт 0,6 с начинается только когда нажаты все три кнопки.
       if (!g_comboAllHeld) {
         g_comboAllHeld = true;
@@ -185,6 +191,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     resetCombo();
   }
 
+  // --- Two-step decrypt (panic mode only) ---
   // --- Двухэтапная расшифровка (только в режиме паники) ---
   if (panicActive) {
     if (g_decryptChordActive) {
@@ -204,10 +211,13 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
           resetMidClicks();
         }
       } else if (m) {
+        // Middle pressed before both side buttons are released — cancel.
         // Средняя нажата до того, как отпущены обе боковые — отменяем.
         g_decryptChordActive = false;
         g_decryptChordQualified = false;
       } else {
+        // One of the side buttons was released. If 2 s were not reached,
+        // cancel the combo; if reached, wait for the other release.
         // Одна из боковых уже отпущена. Если 2 секунды ещё не набраны —
         // комбинация отменяется; если набраны — ждём отпускания второй.
         if (g_decryptChordQualified) {
@@ -233,6 +243,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     }
   }
 
+  // --- Long press of the middle button ---
   // --- Долгое нажатие средней кнопки ---
   if (m && !g_btnMid.consumedBySpecial && !g_btnMid.longFired &&
       !g_comboArmed && pressedCount == 1) {
@@ -245,6 +256,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     }
   }
 
+  // --- Middle release: triple click / confirmation / MID_SHORT ---
   // --- Отпускание средней кнопки: тройной клик / подтверждение / MID_SHORT ---
   if (g_btnMid.justReleased) {
     g_btnMid.justReleased = false;
@@ -284,6 +296,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     }
   }
 
+  // --- Emit a single middle click after the triple-click window ---
   // --- Одиночное среднее нажатие выдаём после окна тройного клика ---
   if (g_midPending && !m && g_midClickCount > 0 &&
       (nowMs - g_midLastReleaseMs) >= BTN_MULTI_CLICK_GAP_MS) {
@@ -294,6 +307,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     }
   }
 
+  // --- Top button: autoscroll while held ---
   // --- Верхняя кнопка: автоскролл при удержании ---
   if (u && !d && !m && !g_btnUp.consumedBySpecial && !g_comboArmed &&
       !g_btnUp.pressHadMulti) {
@@ -315,6 +329,7 @@ ButtonEvent buttonsPoll(uint32_t nowMs, bool panicActive) {
     if (emit) pushEvent(ButtonEvent::UP_SHORT);
   }
 
+  // --- Bottom button: autoscroll while held ---
   // --- Нижняя кнопка: автоскролл при удержании ---
   if (d && !u && !m && !g_btnDn.consumedBySpecial && !g_comboArmed &&
       !g_btnDn.pressHadMulti) {

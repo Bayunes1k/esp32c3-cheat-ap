@@ -1,0 +1,5 @@
+BASIC FORMULAS
+Ohm's law: I = U / R
+Power: P = U * I
+Power: P = I² * R
+Frequency: f = 1 / T
